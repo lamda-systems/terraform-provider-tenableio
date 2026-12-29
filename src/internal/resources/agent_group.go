@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -153,13 +152,11 @@ func (r *AgentGroupResource) Delete(ctx context.Context, req resource.DeleteRequ
 }
 
 func (r *AgentGroupResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	groupID, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Agent Group ID", fmt.Sprintf("Could not parse agent group ID %q: %s", req.ID, err))
+	if !importRef(&resp.Diagnostics, "agent group", "tenableio_agent_groups", req.ID) {
 		return
 	}
 
-	result, err := r.client.GetAgentGroup(ctx, int(groupID))
+	result, err := r.client.GetAgentGroupByRef(ctx, req.ID)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Importing Agent Group", err.Error())
 		return

@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -303,20 +302,18 @@ func (r *ExclusionResource) Delete(ctx context.Context, req resource.DeleteReque
 }
 
 func (r *ExclusionResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	exclusionID, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Exclusion ID", fmt.Sprintf("Could not parse exclusion ID %q: %s", req.ID, err))
+	if !importRef(&resp.Diagnostics, "exclusion", "tenableio_exclusions", req.ID) {
 		return
 	}
 
-	result, err := r.client.GetExclusion(ctx, int(exclusionID))
+	result, err := r.client.GetExclusionByRef(ctx, req.ID)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Importing Exclusion", err.Error())
 		return
 	}
 
 	state := ExclusionResourceModel{
-		ID:                   types.Int64Value(exclusionID),
+		ID:                   types.Int64Value(int64(result.ID)),
 		Name:                 types.StringValue(result.Name),
 		Description:          types.StringValue(result.Description),
 		Members:              types.StringValue(result.Members),

@@ -68,3 +68,12 @@ Optional:
 - `rrules` (String) Recurrence rules (iCal RRULE format).
 - `starttime` (String) Start time (format: YYYY-MM-DD HH:MM:SS).
 - `timezone` (String) Timezone for the schedule.
+
+## Import
+
+By numeric id or by uuid. The `tenableio_exclusions` data source lists the ids.
+
+```shell
+terraform import tenableio_exclusion.example 1000107
+terraform import tenableio_exclusion.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

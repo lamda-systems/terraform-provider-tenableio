@@ -26,7 +26,11 @@ For each stack, in order:
 4. **outputs match** their expected values — the checks in `check_outputs`
    pin the things that must survive a round trip, like a description defaulting
    to `""` and a name being echoed back unfolded.
-5. **destroy** succeeds.
+5. **imports reproduce the same objects** (`core` only). Each resource in
+   `IMPORTS` is dropped from state and imported again, by id or uuid. Ids and
+   `template_uuid` must match, nothing may be created or replaced, and the plan
+   must be empty after one apply.
+6. **destroy** succeeds.
 
 ## Profiles
 

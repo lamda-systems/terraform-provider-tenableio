@@ -50,3 +50,11 @@ resource "tenableio_policy" "custom" {
 - `last_modification_date` (Number) Unix timestamp when the policy was last modified.
 - `owner` (String) The owner of the policy.
 - `owner_id` (Number) The ID of the policy owner.
+
+## Import
+
+By numeric id, which the `tenableio_scan_templates_custom` data source lists.
+
+```shell
+terraform import tenableio_policy.example 45
+```

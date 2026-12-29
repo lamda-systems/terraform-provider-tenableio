@@ -14,3 +14,11 @@ description: |-
 {{ tffile (printf "examples/resources/%s/main.tf" .Name) }}
 
 {{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+By numeric id, which the `tenableio_folders` data source lists.
+
+```shell
+terraform import tenableio_folder.example 18
+```

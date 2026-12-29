@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strconv"
 )
 
 type ExclusionSchedule struct {
@@ -59,8 +61,14 @@ func (c *Client) CreateExclusion(ctx context.Context, req ExclusionCreateRequest
 }
 
 func (c *Client) GetExclusion(ctx context.Context, exclusionID int) (*Exclusion, error) {
+	return c.GetExclusionByRef(ctx, strconv.Itoa(exclusionID))
+}
+
+// GetExclusionByRef reads an exclusion by numeric id or uuid; the endpoint
+// accepts either. The response always carries the numeric id.
+func (c *Client) GetExclusionByRef(ctx context.Context, ref string) (*Exclusion, error) {
 	var resp Exclusion
-	if err := c.Get(ctx, fmt.Sprintf("/exclusions/%d", exclusionID), &resp); err != nil {
+	if err := c.Get(ctx, "/exclusions/"+url.PathEscape(ref), &resp); err != nil {
 		return nil, fmt.Errorf("getting exclusion: %w", err)
 	}
 	return &resp, nil

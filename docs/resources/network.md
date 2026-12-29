@@ -40,3 +40,11 @@ resource "tenableio_network" "staging" {
 - `modified_in_seconds` (Number) Unix timestamp when the network was last modified.
 - `scanner_count` (Number) Number of scanners assigned to this network.
 - `uuid` (String) The UUID of the network.
+
+## Import
+
+By uuid, which the `tenableio_networks` data source lists.
+
+```shell
+terraform import tenableio_network.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

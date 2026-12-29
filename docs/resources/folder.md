@@ -29,3 +29,11 @@ resource "tenableio_folder" "production" {
 
 - `id` (Number) The unique identifier for the folder.
 - `type` (String) The type of the folder (custom, main, trash).
+
+## Import
+
+By numeric id, which the `tenableio_folders` data source lists.
+
+```shell
+terraform import tenableio_folder.example 18
+```

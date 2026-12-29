@@ -37,3 +37,11 @@ resource "tenableio_tag_category" "environment" {
 - `updated_at` (String)
 - `updated_by` (String)
 - `uuid` (String) The UUID of the tag category.
+
+## Import
+
+By uuid, which the `tenableio_tag_categories` data source lists.
+
+```shell
+terraform import tenableio_tag_category.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

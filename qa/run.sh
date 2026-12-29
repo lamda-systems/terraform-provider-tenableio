@@ -284,6 +284,7 @@ test_stack() {
   pass "second apply is a no-op"
 
   check_outputs "$stack" || return 1
+  check_imports "$stack" "$profile" || return 1
 
   if ! tf "$stack" destroy -auto-approve -input=false -no-color >"$out" 2>&1; then
     fail "$stack/$profile: destroy failed"
@@ -291,6 +292,91 @@ test_stack() {
     return 1
   fi
   pass "destroyed"
+}
+
+# Resources of the core stack to import, given as address:key, where key is the
+# field of the mock's own record that is passed as the import ID. Both spellings
+# are covered wherever the API takes both.
+IMPORTS=(
+  tenableio_folder.qa:id
+  tenableio_network.qa:uuid
+  tenableio_policy.advanced:id
+  tenableio_agent_group.linux:uuid
+  tenableio_exclusion.adhoc:uuid
+  tenableio_exclusion.weekly:id
+  tenableio_scan.ondemand:schedule_uuid
+  tenableio_scan.weekly:id
+)
+
+# The identity of every managed resource: what an import must reproduce.
+identities() {
+  tf "$1" show -json | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["values"]["root_module"]["resources"]:
+    if r["mode"] == "managed":
+        v = r["values"]
+        print(r["address"], v.get("id"), v.get("uuid"), v.get("name"), v.get("template_uuid"))' | sort
+}
+
+# Forget each resource, import it back, and require the same object: same id and
+# same template, nothing to create or replace, and an empty plan once the
+# settings the API does not report have been applied again.
+check_imports() {
+  local stack="$1" profile="$2" out="$QA_DIR/.last-run.log"
+  [[ "$stack" == core ]] || return 0
+
+  local before after entry address key path id
+  before="$(identities "$stack")"
+  for entry in "${IMPORTS[@]}"; do
+    address="${entry%:*}"; key="${entry##*:}"
+    id="$(tf "$stack" show -json | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["values"]["root_module"]["resources"]:
+    if r["address"] == sys.argv[1]:
+        print(r["values"].get("id") or r["values"]["uuid"])' "$address")"
+    if [[ "$key" != id && "$address" != tenableio_network.* ]]; then
+      case "$address" in
+        tenableio_scan.*)        path=/scans ;;
+        tenableio_exclusion.*)   path=/exclusions ;;
+        tenableio_agent_group.*) path=/scanners/null/agent-groups ;;
+      esac
+      id="$(curl -sf -H "X-ApiKeys: accessKey=$TENABLEIO_ACCESS_KEY;secretKey=$TENABLEIO_SECRET_KEY;" \
+        "$MOCK_URL$path" | python3 -c '
+import json, sys
+objects = next(iter(json.load(sys.stdin).values()))
+print(next(o[sys.argv[2]] for o in objects if o["id"] == int(sys.argv[1])))' "$id" "$key")"
+    fi
+    tf "$stack" state rm "$address" >"$out" 2>&1
+    if ! tf "$stack" import -input=false -no-color "$address" "$id" >"$out" 2>&1; then
+      fail "$stack/$profile: importing $address by $key ($id) failed"
+      tail -20 "$out" >&2
+      return 1
+    fi
+  done
+
+  after="$(identities "$stack")"
+  if [[ "$before" != "$after" ]]; then
+    fail "$stack/$profile: import did not reproduce the same objects"
+    diff <(echo "$before") <(echo "$after") >&2 || true
+    return 1
+  fi
+
+  if ! tf "$stack" apply -auto-approve -input=false -no-color >"$out" 2>&1; then
+    fail "$stack/$profile: apply after import failed"
+    tail -40 "$out" >&2
+    return 1
+  fi
+  if ! grep -qE '(No changes|Resources: 0 added, [0-9]+ changed, 0 destroyed)' "$out"; then
+    fail "$stack/$profile: apply after import created or destroyed something"
+    tail -20 "$out" >&2
+    return 1
+  fi
+  if ! tf "$stack" plan -detailed-exitcode -input=false -no-color >"$out" 2>&1; then
+    fail "$stack/$profile: plan after import does not settle"
+    grep -E '^\s+[~+-]|will be|must be replaced' "$out" | head -30 >&2 || true
+    return 1
+  fi
+  pass "imports reproduce the same objects and settle"
 }
 
 # Outputs double as assertions about values that must survive a round trip.

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request, Response
 from ..errors import bad_request, not_found
 from ..models import ExclusionCreate, ExclusionSchedule, ExclusionUpdate
 from ..store import Store, unix_seconds
-from ._common import get_settings, get_store, reject_unknown, resolve_on_omit
+from ._common import find_by_ref, get_settings, get_store, reject_unknown, resolve_on_omit
 
 router = APIRouter(tags=["exclusions"])
 
@@ -44,8 +44,8 @@ def _validate(name: str, members: str, description: str | None) -> None:
         )
 
 
-def _find(store: Store, exclusion_id: int) -> dict[str, Any]:
-    exclusion = store.exclusions.get(exclusion_id)
+def _find(store: Store, exclusion_id: str) -> dict[str, Any]:
+    exclusion = find_by_ref(store.exclusions, exclusion_id)
     if exclusion is None:
         raise not_found(f"Exclusion {exclusion_id} was not found.")
     return exclusion
@@ -66,6 +66,7 @@ async def create_exclusion(body: ExclusionCreate, request: Request) -> dict[str,
         stamp = unix_seconds(store.now())
         exclusion = {
             "id": store.next_id(),
+            "uuid": store.next_uuid(),
             "name": body.name,
             "description": body.description or "",
             "members": body.members,
@@ -86,7 +87,7 @@ async def list_exclusions(request: Request) -> dict[str, Any]:
 
 
 @router.get("/exclusions/{exclusion_id}")
-async def get_exclusion(exclusion_id: int, request: Request) -> dict[str, Any]:
+async def get_exclusion(exclusion_id: str, request: Request) -> dict[str, Any]:
     store = get_store(request)
     with store.lock:
         return dict(_find(store, exclusion_id))
@@ -94,7 +95,7 @@ async def get_exclusion(exclusion_id: int, request: Request) -> dict[str, Any]:
 
 @router.put("/exclusions/{exclusion_id}")
 async def update_exclusion(
-    exclusion_id: int, body: ExclusionUpdate, request: Request
+    exclusion_id: str, body: ExclusionUpdate, request: Request
 ) -> dict[str, Any]:
     store, settings = get_store(request), get_settings(request)
     reject_unknown(body, settings)
@@ -125,9 +126,8 @@ async def update_exclusion(
 
 
 @router.delete("/exclusions/{exclusion_id}")
-async def delete_exclusion(exclusion_id: int, request: Request) -> Response:
+async def delete_exclusion(exclusion_id: str, request: Request) -> Response:
     store = get_store(request)
     with store.lock:
-        _find(store, exclusion_id)
-        del store.exclusions[exclusion_id]
+        del store.exclusions[_find(store, exclusion_id)["id"]]
     return Response(status_code=200)

@@ -32,3 +32,12 @@ resource "tenableio_agent_group" "production" {
 - `owner` (String) The owner of the agent group.
 - `owner_id` (Number) The ID of the agent group owner.
 - `shared` (Number) Whether the agent group is shared.
+
+## Import
+
+By numeric id or by uuid. The `tenableio_agent_groups` data source lists the ids.
+
+```shell
+terraform import tenableio_agent_group.example 106592
+terraform import tenableio_agent_group.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

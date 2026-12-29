@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -463,15 +462,14 @@ func (r *ScanTemplateCustomResource) Delete(ctx context.Context, req resource.De
 // means to manage, and adopting all of them would make every one the
 // configuration leaves out a removal, and so a replacement.
 func (r *ScanTemplateCustomResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	policyID, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Scan Template ID",
-			fmt.Sprintf("Could not parse scan template ID %q: %s", req.ID, err))
+	policyID, ok := numericImportID(&resp.Diagnostics, "user-defined scan template",
+		"tenableio_scan_templates_custom", req.ID)
+	if !ok {
 		return
 	}
 
 	state := ScanTemplateCustomResourceModel{
-		ID: types.Int64Value(policyID),
+		ID: types.Int64Value(int64(policyID)),
 		// Known, so that the reported name and description are adopted.
 		Name:           types.StringValue(""),
 		Description:    types.StringValue(""),

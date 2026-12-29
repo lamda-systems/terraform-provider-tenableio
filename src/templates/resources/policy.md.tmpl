@@ -19,3 +19,11 @@ templates without recreating them; see the `tenableio_scan_template_custom` page
 {{ tffile (printf "examples/resources/%s/main.tf" .Name) }}
 
 {{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+By numeric id, which the `tenableio_scan_templates_custom` data source lists.
+
+```shell
+terraform import tenableio_policy.example 45
+```
