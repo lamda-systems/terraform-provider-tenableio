@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -237,9 +236,8 @@ func (r *PolicyResource) Delete(ctx context.Context, req resource.DeleteRequest,
 }
 
 func (r *PolicyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	policyIDInt, err := strconv.Atoi(req.ID)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Policy ID", fmt.Sprintf("Could not parse policy ID %q: %s", req.ID, err))
+	policyIDInt, ok := numericImportID(&resp.Diagnostics, "policy", "tenableio_scan_templates_custom", req.ID)
+	if !ok {
 		return
 	}
 

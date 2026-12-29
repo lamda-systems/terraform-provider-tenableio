@@ -14,7 +14,7 @@ from fastapi import APIRouter, Request, Response
 from ..errors import bad_request, not_found
 from ..models import AgentGroupCreate
 from ..store import unix_seconds
-from ._common import get_settings, get_store, reject_unknown
+from ._common import find_by_ref, get_settings, get_store, reject_unknown
 
 router = APIRouter(tags=["agent-groups"])
 
@@ -37,6 +37,7 @@ async def create_agent_group(body: AgentGroupCreate, request: Request) -> dict[s
         stamp = unix_seconds(store.now())
         group = {
             "id": store.next_id(),
+            "uuid": store.next_uuid(),
             "name": body.name,
             "owner_id": 1,
             "owner": settings.user,
@@ -57,20 +58,21 @@ async def list_agent_groups(request: Request) -> dict[str, Any]:
 
 
 @router.get(PREFIX + "/{group_id}")
-async def get_agent_group(group_id: int, request: Request) -> dict[str, Any]:
+async def get_agent_group(group_id: str, request: Request) -> dict[str, Any]:
     store = get_store(request)
     with store.lock:
-        group = store.agent_groups.get(group_id)
+        group = find_by_ref(store.agent_groups, group_id)
         if group is None:
             raise not_found(f"Agent group {group_id} was not found.")
         return dict(group)
 
 
 @router.delete(PREFIX + "/{group_id}")
-async def delete_agent_group(group_id: int, request: Request) -> Response:
+async def delete_agent_group(group_id: str, request: Request) -> Response:
     store = get_store(request)
     with store.lock:
-        if group_id not in store.agent_groups:
+        group = find_by_ref(store.agent_groups, group_id)
+        if group is None:
             raise not_found(f"Agent group {group_id} was not found.")
-        del store.agent_groups[group_id]
+        del store.agent_groups[group["id"]]
     return Response(status_code=200)

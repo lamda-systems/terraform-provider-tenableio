@@ -75,3 +75,19 @@ resource "tenableio_scan" "weekly" {
 - `last_modification_date` (Number) Unix timestamp when the scan was last modified.
 - `status` (String) The current status of the scan.
 - `uuid` (String) The UUID of the scan (assigned by Tenable.io).
+
+## Import
+
+By numeric id or by `schedule_uuid`. The scan's `uuid` works too, but Tenable
+recommends the `schedule_uuid`. The `tenableio_scans` data source lists the ids.
+
+```shell
+terraform import tenableio_scan.example 32
+terraform import tenableio_scan.example 26cf08d3-3f94-79f4-8038-996376eabd4f186741fe15533e70
+```
+
+Tenable.io does not report every setting of a scan back, `description`,
+`enabled` and `scan_time_window` among them, so an import cannot read them and a
+plan cannot show that they differ. Copy the scan's existing values into the
+configuration before the first apply: an update sends what the configuration
+says, and a `description` left out is sent as empty, `enabled` as `true`.

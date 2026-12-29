@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/lamda-systems/terraform-provider-tenableio/internal/client"
@@ -200,13 +201,27 @@ func TestMockScanShapesDiffer(t *testing.T) {
 		t.Fatalf("getting scan: %v", err)
 	}
 	// GET renames: id->object_id, text_targets->targets,
-	// emails->notification_email_address, template->scanner_name.
+	// emails->notification_email_address.
 	if details.Info.ID != created.Scan.ID {
 		t.Errorf("object_id = %d, want %d", details.Info.ID, created.Scan.ID)
 	}
 	assertReported(t, "targets", details.Info.Targets, "10.0.0.0/24")
 	assertReported(t, "notification_email_address", details.Info.Emails, "ops@example.com")
-	assertReported(t, "scanner_name", details.Info.TemplateUUID, "template-uuid")
+
+	// The template is only in the list, which is also what resolves a uuid.
+	listed, err := c.FindScan(ctx, strconv.Itoa(created.Scan.ID))
+	if err != nil || listed == nil {
+		t.Fatalf("finding scan by id: %+v, %v", listed, err)
+	}
+	if got := listed.BaseTemplateUUID(); got != "template-uuid" {
+		t.Errorf("template uuid = %q, want template-uuid", got)
+	}
+	for _, ref := range []string{listed.ScheduleUUID, listed.UUID} {
+		found, err := c.FindScan(ctx, ref)
+		if err != nil || found == nil || found.ID != created.Scan.ID {
+			t.Errorf("finding scan by %q: %+v, %v", ref, found, err)
+		}
+	}
 
 	// The details endpoint reports neither the description nor the submitted
 	// settings. Whether a field is absent (live behaviour, and the mock's

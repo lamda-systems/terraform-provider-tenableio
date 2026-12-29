@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // Fields that the resource schema gives a Default must NOT be tagged
@@ -202,7 +204,12 @@ type ScanInfo struct {
 	CreationDate         *int    `json:"creation_date"`
 	LastModificationDate *int    `json:"last_modification_date"`
 	ScanType             *string `json:"scan_type"`
-	TemplateUUID         *string `json:"scanner_name"`
+
+	// TagTargets is documented on this response, null for a scan that targets
+	// no tags. The template is not: scanner_name is the name of the scanner, and
+	// policy the name of the template, so the template's uuid comes from
+	// ScanListItem.BaseTemplateUUID.
+	TagTargets []string `json:"tag_targets"`
 }
 
 type ScansListResponse struct {
@@ -210,8 +217,16 @@ type ScansListResponse struct {
 }
 
 type ScanListItem struct {
-	ID                   int    `json:"id"`
-	UUID                 string `json:"uuid"`
+	ID int `json:"id"`
+	// ScheduleUUID is the uuid the API accepts in place of the numeric id. UUID
+	// is documented only as "the UUID of the scan", and no endpoint takes it.
+	UUID         string `json:"uuid"`
+	ScheduleUUID string `json:"schedule_uuid"`
+	// WizardUUID is documented as the Tenable-provided template behind the scan,
+	// which is what POST /scans takes as uuid. TemplateUUID is documented only as
+	// "the UUID of the template". Read them through BaseTemplateUUID.
+	TemplateUUID         string `json:"template_uuid"`
+	WizardUUID           string `json:"wizard_uuid"`
 	Name                 string `json:"name"`
 	Description          string `json:"description"`
 	FolderID             int    `json:"folder_id"`
@@ -267,4 +282,48 @@ func (c *Client) ListScans(ctx context.Context, folderID *int) (*ScansListRespon
 		return nil, fmt.Errorf("listing scans: %w", err)
 	}
 	return &resp, nil
+}
+
+// BaseTemplateUUID is the uuid of the Tenable-provided template the scan was
+// created from, or "" when the list reports none.
+func (s ScanListItem) BaseTemplateUUID() string {
+	if s.WizardUUID != "" {
+		return s.WizardUUID
+	}
+	return s.TemplateUUID
+}
+
+// FindScan returns the entry of GET /scans that ref identifies, or nil when
+// there is none. ref is a numeric id, a schedule_uuid or a uuid.
+//
+// GET /scans/{id} takes a schedule_uuid as well, but it does not report the
+// template the scan was created from, so the list is needed either way. A
+// schedule_uuid match wins over a uuid match: it is the documented identifier.
+func (c *Client) FindScan(ctx context.Context, ref string) (*ScanListItem, error) {
+	list, err := c.ListScans(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	if id, err := strconv.Atoi(ref); err == nil {
+		for i := range list.Scans {
+			if list.Scans[i].ID == id {
+				return &list.Scans[i], nil
+			}
+		}
+		return nil, nil
+	}
+	if ref == "" {
+		return nil, nil
+	}
+	for i := range list.Scans {
+		if strings.EqualFold(list.Scans[i].ScheduleUUID, ref) {
+			return &list.Scans[i], nil
+		}
+	}
+	for i := range list.Scans {
+		if strings.EqualFold(list.Scans[i].UUID, ref) {
+			return &list.Scans[i], nil
+		}
+	}
+	return nil, nil
 }

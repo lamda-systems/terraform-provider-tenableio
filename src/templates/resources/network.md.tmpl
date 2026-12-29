@@ -14,3 +14,11 @@ description: |-
 {{ tffile (printf "examples/resources/%s/main.tf" .Name) }}
 
 {{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+By uuid, which the `tenableio_networks` data source lists.
+
+```shell
+terraform import tenableio_network.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

@@ -107,3 +107,11 @@ Required:
 - `operator` (String) The operator to apply, e.g. `equals`. Supported operators depend on the property.
 - `property` (String) The asset attribute or tag to match, e.g. `asset_class`, `ipv4`, `operating_system`.
 - `values` (List of String) The value(s) to match against.
+
+## Import
+
+By uuid, which the `tenableio_tag_values` data source lists.
+
+```shell
+terraform import tenableio_tag_value.example 84a77c2f-b4db-4bd5-9bd3-d3cb078875aa
+```

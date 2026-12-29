@@ -21,6 +21,19 @@ def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
+def find_by_ref(
+    table: dict[int, dict[str, Any]], ref: str, uuid_key: str = "uuid"
+) -> dict[str, Any] | None:
+    """Resolve a path parameter documented as "the ID or the UUID".
+
+    Scans, exclusions and agent groups take either; folders and policies are
+    integer-only and must not use this.
+    """
+    if ref.isdecimal():
+        return table.get(int(ref))
+    return next((o for o in table.values() if o[uuid_key] == ref.lower()), None)
+
+
 def reject_unknown(model: BaseModel, settings: Settings) -> None:
     """Enforce the ``reject_unknown_fields`` lint quirk, when enabled."""
     if not settings.quirks.reject_unknown_fields:

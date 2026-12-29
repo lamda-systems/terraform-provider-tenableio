@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -511,13 +510,34 @@ func (r *ScanResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 }
 
 func (r *ScanResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	scanID, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Scan ID", fmt.Sprintf("Could not parse scan ID %q: %s", req.ID, err))
+	if !importRef(&resp.Diagnostics, "scan", "tenableio_scans", req.ID) {
 		return
 	}
 
-	result, err := r.client.GetScan(ctx, int(scanID))
+	// The list turns a uuid into the numeric id every other call uses, and is
+	// the only response that names the template the scan was created from.
+	listed, err := r.client.FindScan(ctx, req.ID)
+	if err != nil {
+		resp.Diagnostics.AddError("Error Importing Scan", err.Error())
+		return
+	}
+	scanID, numeric := parseNumericID(req.ID)
+	templateUUID := types.StringNull()
+	switch {
+	case listed != nil:
+		scanID = listed.ID
+		if uuid := listed.BaseTemplateUUID(); uuid != "" {
+			templateUUID = types.StringValue(uuid)
+		}
+	case !numeric:
+		resp.Diagnostics.AddError("Error Importing Scan", fmt.Sprintf(
+			"No scan visible to these API keys has the schedule_uuid or uuid %q. Tenable recommends "+
+				"the schedule_uuid of the two; the numeric id works as well."+
+				"\n\nThe tenableio_scans data source lists the ids.", req.ID))
+		return
+	}
+
+	result, err := r.client.GetScan(ctx, scanID)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Importing Scan", err.Error())
 		return
@@ -531,10 +551,12 @@ func (r *ScanResource) ImportState(ctx context.Context, req resource.ImportState
 	// configured description back, which is a no-op against the stored value
 	// rather than drift.
 	state := ScanResourceModel{
-		ID:               types.Int64Value(scanID),
+		// The zero types.List carries no element type, which State.Set rejects.
+		TagTargets:       types.ListNull(types.StringType),
+		ID:               types.Int64Value(int64(scanID)),
 		Name:             types.StringValue(info.Name),
 		UUID:             readReportedString(types.StringNull(), info.UUID),
-		TemplateUUID:     readReportedString(types.StringNull(), info.TemplateUUID),
+		TemplateUUID:     templateUUID,
 		Description:      readReportedString(types.StringValue(""), info.Description),
 		Enabled:          readReportedBool(types.BoolValue(true), info.Enabled),
 		Status:           readReportedString(types.StringNull(), info.Status),
@@ -552,6 +574,12 @@ func (r *ScanResource) ImportState(ctx context.Context, req resource.ImportState
 	state.Timezone = readReportedString(state.Timezone, info.Timezone)
 	state.Launch = readReportedString(state.Launch, info.Launch)
 	state.Emails = readReportedString(state.Emails, info.Emails)
+
+	if len(info.TagTargets) > 0 {
+		tags, diags := types.ListValueFrom(ctx, types.StringType, info.TagTargets)
+		resp.Diagnostics.Append(diags...)
+		state.TagTargets = tags
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

@@ -7,6 +7,7 @@ ways that are easy to get wrong.
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import AUTH
@@ -253,7 +254,9 @@ def test_scan_get_returns_the_renamed_info_shape(client: TestClient) -> None:
     assert info["targets"] == "10.0.0.0/24"
     assert info["notification_email_address"] == "ops@example.com"
     assert info["scan_type"] == scan["type"]
-    assert info["scanner_name"] == TEMPLATE
+    # The scanner's name, not the template: this scan has no scanner.
+    assert info["scanner_name"] is None
+    assert TEMPLATE not in info.values()
     # The POST spellings must be absent, or a provider could read the wrong key.
     assert "id" not in info
     assert "text_targets" not in info
@@ -292,6 +295,35 @@ def test_scan_details_settings_quirk_reports_them(client_describing_scans: TestC
     assert info["scan_time_window"] == 180
     assert info["creation_date"] == scan["creation_date"]
     assert info["last_modification_date"] == scan["last_modification_date"]
+
+
+def test_scan_list_carries_the_template_and_schedule_uuid(client: TestClient) -> None:
+    scan = make_scan(client, scanner_id=100001)
+    listed = client.get("/scans", headers=AUTH).json()["scans"][0]
+    assert listed["wizard_uuid"] == TEMPLATE
+
+    # The id and the schedule_uuid address a scan; its uuid does not.
+    for ref in (scan["id"], listed["schedule_uuid"]):
+        info = client.get(f"/scans/{ref}", headers=AUTH).json()["info"]
+        assert info["object_id"] == scan["id"]
+        assert info["scanner_name"] == "US Cloud Scanner"
+    assert client.get(f"/scans/{listed['uuid']}", headers=AUTH).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/exclusions", {"name": "Window", "members": "10.0.0.1"}),
+        ("/scanners/null/agent-groups", {"name": "Linux"}),
+    ],
+)
+def test_id_and_uuid_address_the_same_object(client: TestClient, path: str, body: dict) -> None:
+    created = client.post(path, json=body, headers=AUTH).json()
+    by_uuid = client.get(f"{path}/{created['uuid']}", headers=AUTH)
+    assert by_uuid.json() == client.get(f"{path}/{created['id']}", headers=AUTH).json()
+    assert client.get(f"{path}/{created['uuid'][:-1]}f", headers=AUTH).status_code == 404
+    assert client.delete(f"{path}/{created['uuid']}", headers=AUTH).status_code == 200
+    assert client.get(f"{path}/{created['id']}", headers=AUTH).status_code == 404
 
 
 def test_scan_list_filters_by_folder(client: TestClient) -> None:

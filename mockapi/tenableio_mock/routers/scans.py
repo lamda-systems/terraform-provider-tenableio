@@ -7,8 +7,8 @@ and the divergence is faithful:
 * ``GET /scans/{id}`` returns ``{"info": {...}}`` -- a *different* object whose
   keys are renamed: the identifier is ``object_id`` rather than ``id``, the
   target list is ``targets`` rather than ``text_targets``, the recipient list is
-  ``notification_email_address`` rather than ``emails``, and the template is
-  reported under ``scanner_name``.
+  ``notification_email_address`` rather than ``emails``. The template is not
+  reported: ``scanner_name`` is the name of the scanner.
 * ``GET /scans/{id}`` does **not** report ``description``,
   ``scan_time_window``, ``creation_date`` or ``last_modification_date``. It
   describes a scan result rather than the settings that were submitted, and the
@@ -18,7 +18,10 @@ and the divergence is faithful:
   find ``""`` or ``0``, and conclude the value was wiped -- which then either
   fails the apply or re-proposes the configured value on every plan.
   ``MOCK_SCAN_DETAILS_SETTINGS=report`` gets the forgiving shape back.
-* ``GET /scans`` returns a slimmer list item again.
+* ``GET /scans`` returns a slimmer list item again, and is the only response
+  that carries the template, as ``template_uuid`` and ``wizard_uuid``.
+* ``{id}`` is the numeric id or the ``schedule_uuid``. The scan's ``uuid`` is a
+  different value and is not accepted.
 * ``PUT /scans/{id}`` returns an empty body by default. With
   ``MOCK_SCAN_UPDATE_ECHO=object`` it returns the scan object *bare* -- the
   documented shape, and notably not wrapped in ``"scan"`` the way the create
@@ -40,7 +43,7 @@ from ..config import DetailsSettings, ScanUpdateEcho
 from ..errors import bad_request, not_found
 from ..models import ScanCreate, ScanSettings, ScanUpdate
 from ..store import Store, unix_seconds
-from ._common import get_settings, get_store, reject_unknown, resolve_on_omit
+from ._common import find_by_ref, get_settings, get_store, reject_unknown, resolve_on_omit
 
 router = APIRouter(tags=["scans"])
 
@@ -77,8 +80,8 @@ def _validate(settings_body: ScanSettings, store: Store) -> None:
         )
 
 
-def _find(store: Store, scan_id: int) -> dict[str, Any]:
-    scan = store.scans.get(scan_id)
+def _find(store: Store, scan_id: str) -> dict[str, Any]:
+    scan = find_by_ref(store.scans, scan_id, "schedule_uuid")
     if scan is None:
         raise not_found(f"Scan {scan_id} was not found.")
     return scan
@@ -109,20 +112,23 @@ def _detail_payload(scan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _info_payload(scan: dict[str, Any], *, settings: bool = False) -> dict[str, Any]:
+def _info_payload(scan: dict[str, Any], store: Store, *, settings: bool = False) -> dict[str, Any]:
     """The renamed shape ``GET /scans/{id}`` wraps in ``{"info": ...}``.
 
     ``settings`` adds the submitted settings and audit timestamps that live
     Tenable.io leaves out of this response entirely.
     """
+    scanner = store.scanners.get(scan["scanner_id"])
     info: dict[str, Any] = {
         "object_id": scan["id"],
         "uuid": scan["uuid"],
+        "schedule_uuid": scan["schedule_uuid"],
         "name": scan["name"],
         "policy_id": scan["policy_id"],
         "folder_id": scan["folder_id"],
         "scanner_id": scan["scanner_id"],
         "targets": scan["text_targets"],
+        "tag_targets": scan["tag_targets"] or None,
         "starttime": scan["starttime"],
         "rrules": scan["rrules"],
         "timezone": scan["timezone"],
@@ -131,7 +137,7 @@ def _info_payload(scan: dict[str, Any], *, settings: bool = False) -> dict[str, 
         "launch": scan["launch"],
         "status": scan["status"],
         "scan_type": scan["type"],
-        "scanner_name": scan["template_uuid"],
+        "scanner_name": scanner["name"] if scanner else None,
     }
     if settings:
         info["description"] = scan["description"]
@@ -145,6 +151,9 @@ def _list_payload(scan: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": scan["id"],
         "uuid": scan["uuid"],
+        "schedule_uuid": scan["schedule_uuid"],
+        "template_uuid": scan["template_uuid"],
+        "wizard_uuid": scan["template_uuid"],
         "name": scan["name"],
         "description": scan["description"],
         "folder_id": scan["folder_id"],
@@ -170,6 +179,7 @@ async def create_scan(body: ScanCreate, request: Request) -> dict[str, Any]:
         scan = {
             "id": store.next_id(),
             "uuid": store.next_uuid(),
+            "schedule_uuid": store.next_uuid(),
             "name": s.name,
             "description": s.description or "",
             "policy_id": s.policy_id or 0,
@@ -205,19 +215,20 @@ async def list_scans(request: Request, folder_id: int | None = None) -> dict[str
 
 
 @router.get("/scans/{scan_id}")
-async def get_scan(scan_id: int, request: Request) -> dict[str, Any]:
+async def get_scan(scan_id: str, request: Request) -> dict[str, Any]:
     store, settings = get_store(request), get_settings(request)
     with store.lock:
         return {
             "info": _info_payload(
                 _find(store, scan_id),
+                store,
                 settings=settings.quirks.scan_details_settings is DetailsSettings.REPORT,
             )
         }
 
 
 @router.put("/scans/{scan_id}")
-async def update_scan(scan_id: int, body: ScanUpdate, request: Request) -> Response:
+async def update_scan(scan_id: str, body: ScanUpdate, request: Request) -> Response:
     store, settings = get_store(request), get_settings(request)
     reject_unknown(body, settings)
 
@@ -260,9 +271,8 @@ async def update_scan(scan_id: int, body: ScanUpdate, request: Request) -> Respo
 
 
 @router.delete("/scans/{scan_id}")
-async def delete_scan(scan_id: int, request: Request) -> Response:
+async def delete_scan(scan_id: str, request: Request) -> Response:
     store = get_store(request)
     with store.lock:
-        _find(store, scan_id)
-        del store.scans[scan_id]
+        del store.scans[_find(store, scan_id)["id"]]
     return Response(status_code=200)

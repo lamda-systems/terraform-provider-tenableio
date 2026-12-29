@@ -365,6 +365,28 @@ What the code does now, and why each piece is load-bearing:
   `settings.basic.inputs[]`, keyed by `id`) and would restore drift detection at
   the price of a second call per read; it is not wired up.
 
+## Import IDs
+
+| Resource | `terraform import` takes |
+|---|---|
+| `scan` | numeric id, `schedule_uuid`, or `uuid` |
+| `exclusion`, `agent_group` | numeric id or uuid (the API's own path parameter takes both) |
+| `folder`, `policy`, `scan_template_custom` | numeric id only |
+| `network`, `tag_category`, `tag_value` | uuid |
+
+- Validate the ID with `numericImportID` or `importRef`
+  ([import_id.go](src/internal/resources/import_id.go)), never a bare
+  `strconv` call: the error has to say what to pass and which data source lists it.
+- **A scan import reads `GET /scans` as well.** It resolves a uuid to the id and is
+  the only response with the template (`wizard_uuid`, documented as the
+  Tenable-provided one, then `template_uuid`). `scanner_name` in the details
+  response is the scanner's name; it was once decoded as the template uuid, and
+  the mock agreed.
+- **Initialise every collection attribute in an import's state model.** A zero
+  `types.List` has no element type and `State.Set` fails with "Value Conversion
+  Error". That broke every scan import. `import_test.go` runs `ImportState`
+  against the real schema, which is what catches it.
+
 ## Reconciling API Responses with the Plan
 
 Terraform requires the value applied to equal the value planned for every
@@ -434,7 +456,7 @@ to detect out-of-band deletion.
 `qa/` runs real Terraform against the mock. `./qa/run.sh` builds the provider,
 points Terraform at it with `dev_overrides` (no registry, no `terraform init`),
 and drives three stacks (`tags`, `core`, `templates`) through apply → re-plan →
-re-apply → destroy under four mock profiles. Details in [qa/README.md](qa/README.md).
+re-apply → import (`core` only) → destroy under four mock profiles. Details in [qa/README.md](qa/README.md).
 
 The assertion that earns its keep is **the second plan being empty**: that is
 what proves the provider persisted exactly what it planned. `qa/guards/` holds

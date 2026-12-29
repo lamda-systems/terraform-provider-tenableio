@@ -76,7 +76,13 @@ reuse a category. The asymmetry is real.
 **Scans rename half their keys between `POST` and `GET`.** `POST /scans`
 returns `{"scan": {...}}` with `id`, `text_targets`, `emails`. `GET /scans/{id}`
 returns `{"info": {...}}` with `object_id`, `targets`,
-`notification_email_address`, and the template under `scanner_name`.
+`notification_email_address`. The template is in neither: `scanner_name` is the
+name of the scanner, and only `GET /scans` lists `template_uuid` and
+`wizard_uuid`.
+
+**Some path ids are numbers or uuids, some only numbers.** Exclusions and agent
+groups are addressed by `id` or `uuid`, scans by `id` or `schedule_uuid` (not
+`uuid`), folders and policies by `id` alone.
 
 **`GET /scans/{id}` does not report the settings it was sent.** The endpoint
 describes a scan *result*, and the documented `info` schema carries neither the

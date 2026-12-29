@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -154,20 +153,19 @@ func (r *FolderResource) Delete(ctx context.Context, req resource.DeleteRequest,
 }
 
 func (r *FolderResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	folderID, err := strconv.ParseInt(req.ID, 10, 64)
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid Folder ID", fmt.Sprintf("Could not parse folder ID %q: %s", req.ID, err))
+	folderID, ok := numericImportID(&resp.Diagnostics, "folder", "tenableio_folders", req.ID)
+	if !ok {
 		return
 	}
 
-	folder, err := r.client.GetFolder(ctx, int(folderID))
+	folder, err := r.client.GetFolder(ctx, folderID)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Importing Folder", err.Error())
 		return
 	}
 
 	state := FolderResourceModel{
-		ID:   types.Int64Value(folderID),
+		ID:   types.Int64Value(int64(folderID)),
 		Name: types.StringValue(folder.Name),
 		Type: types.StringValue(folder.Type),
 	}

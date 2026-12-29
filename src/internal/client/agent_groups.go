@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strconv"
 )
 
 type AgentGroup struct {
@@ -33,8 +35,14 @@ func (c *Client) CreateAgentGroup(ctx context.Context, name string) (*AgentGroup
 }
 
 func (c *Client) GetAgentGroup(ctx context.Context, groupID int) (*AgentGroup, error) {
+	return c.GetAgentGroupByRef(ctx, strconv.Itoa(groupID))
+}
+
+// GetAgentGroupByRef reads an agent group by numeric id or uuid; the endpoint
+// accepts either. The response always carries the numeric id.
+func (c *Client) GetAgentGroupByRef(ctx context.Context, ref string) (*AgentGroup, error) {
 	var resp AgentGroup
-	if err := c.Get(ctx, fmt.Sprintf("/scanners/null/agent-groups/%d", groupID), &resp); err != nil {
+	if err := c.Get(ctx, "/scanners/null/agent-groups/"+url.PathEscape(ref), &resp); err != nil {
 		return nil, fmt.Errorf("getting agent group: %w", err)
 	}
 	return &resp, nil
