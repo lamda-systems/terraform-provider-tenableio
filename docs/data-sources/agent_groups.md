@@ -38,3 +38,4 @@ Read-Only:
 - `owner` (String)
 - `owner_id` (Number)
 - `shared` (Number)
+- `uuid` (String) The UUID, which `agent_group_id` of a `tenableio_scan` takes.

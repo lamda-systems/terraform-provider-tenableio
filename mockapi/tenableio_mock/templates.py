@@ -18,15 +18,16 @@ require rather than because production is known to behave this way:
 The uuids are synthetic but keep Tenable's shape: a 36-character uuid followed
 by a 16-character hex suffix.
 
-The details returned for each template are a placeholder skeleton -- enough for
-the response *shape* to be right. They are not a faithful copy of any
-template's settings.
+The details returned for each template carry the documented settings of its kind
+(network or agent) with their defaults. A real template's form defines more.
 """
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
+
+from .editor_form import defined_settings, settings_form
 
 #: The template lists ``/editor/{type}/templates`` serves.
 TEMPLATE_TYPES = ("scan", "policy", "remediation")
@@ -113,37 +114,9 @@ def find_template(template_type: str, template_uuid_: str) -> dict[str, Any] | N
 
 
 def template_details(entry: dict[str, Any]) -> dict[str, Any]:
-    """The ``GET /editor/{type}/templates/{uuid}`` body for one template.
-
-    Shaped like the documented response; the settings are a placeholder.
-    """
-    settings: dict[str, Any] = {
-        "basic": {
-            "title": "Basic",
-            "inputs": [
-                {"type": "entry", "name": "Name", "id": "name", "required": True},
-                {"type": "textarea", "name": "Description", "id": "description"},
-            ],
-            "groups": [{"title": "Permissions", "name": "permissions"}],
-        },
-        "report": {
-            "title": "Report",
-            "sections": [
-                {
-                    "title": "Output",
-                    "name": "report_output",
-                    "inputs": [
-                        {
-                            "type": "checkbox",
-                            "id": "reverse_lookup",
-                            "label": "Designate hosts by their DNS name",
-                            "default": "no",
-                        }
-                    ],
-                }
-            ],
-        },
-    }
+    """The ``GET /editor/{type}/templates/{uuid}`` body for one template."""
+    basic = {"name": None, "description": None, "scanner_id": None, "folder_id": None}
+    settings = settings_form(basic, defined_settings(entry))
     details: dict[str, Any] = {
         "is_was": entry["is_was"],
         "user_permissions": None,

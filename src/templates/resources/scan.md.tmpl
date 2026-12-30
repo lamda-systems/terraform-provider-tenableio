@@ -13,6 +13,26 @@ description: |-
 
 {{ tffile (printf "examples/resources/%s/main.tf" .Name) }}
 
+## Template Settings
+
+The `discovery`, `assessment`, `report`, `advanced` and `agent` blocks hold the
+settings of the scan's template, typed and named as in the Tenable.io API
+reference for [Create scan](https://developer.tenable.com/reference/scans-create)
+(a dot in an API name becomes `_`, and each block's preconfigured mode is `mode`).
+Use them for settings one scan needs. For settings several scans share, use a
+[`tenableio_scan_template_custom`](scan_template_custom.md) and `policy_id`. A
+scan cannot use both.
+
+- **Set what you rely on.** Tenable.io documents that a template's defaults apply to
+  scans made in the UI only: a scan created through the API must include a setting
+  even to get its default. The provider sends what you configure and nothing else.
+- **Removing a setting does not reset it.** The plan warns, and Terraform stops
+  managing the setting. Tenable.io does not document whether an update keeps or
+  resets a value it is not sent. To change a value, set the new one.
+- **Reading settings back needs the Standard role.** With a lower role, scans still
+  apply, but the settings are neither verified nor checked for changes made outside
+  Terraform, and an import does not include them.
+
 {{ .SchemaMarkdown | trimspace }}
 
 ## Import
@@ -25,8 +45,13 @@ terraform import tenableio_scan.example 32
 terraform import tenableio_scan.example 26cf08d3-3f94-79f4-8038-996376eabd4f186741fe15533e70
 ```
 
-Tenable.io does not report every setting of a scan back, `description`,
-`enabled` and `scan_time_window` among them, so an import cannot read them and a
-plan cannot show that they differ. Copy the scan's existing values into the
-configuration before the first apply: an update sends what the configuration
-says, and a `description` left out is sent as empty, `enabled` as `true`.
+An import records the template settings that differ from the template's
+defaults. The first plan lists the ones your configuration is missing, and an
+`import` block with `terraform plan -generate-config-out=scan.tf` writes them out
+for you. A scan that uses a user-defined template keeps its settings there.
+
+Tenable.io does not report everything. `enabled`, `acls`, `triggers` and `filters`
+are never imported, and `policy_id` may not be, so a plan cannot show that they
+differ. Copy their existing values into the configuration before the first apply:
+an update sends what the configuration says, and `enabled` left out is sent as
+`true`.

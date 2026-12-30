@@ -206,7 +206,7 @@ func TestVerifySettings(t *testing.T) {
 	configured := configuredSettings(blocks)
 
 	var diags diag.Diagnostics
-	unreported := verifySettings(&diags, configured, &client.PolicyDetails{Settings: map[string]string{
+	unreported := verifySettings(&diags, scanTemplateCustomType, configured, &client.PolicyDetails{Settings: map[string]string{
 		"ping_the_remote_host":         "no",
 		"max_compliance_check_timeout": "300",
 	}}, "")
@@ -218,7 +218,7 @@ func TestVerifySettings(t *testing.T) {
 	}
 
 	diags = nil
-	verifySettings(&diags, configured, &client.PolicyDetails{Settings: map[string]string{
+	verifySettings(&diags, scanTemplateCustomType, configured, &client.PolicyDetails{Settings: map[string]string{
 		"ping_the_remote_host": "yes",
 	}}, "")
 	if !diags.HasError() {

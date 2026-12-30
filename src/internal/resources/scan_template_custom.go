@@ -564,7 +564,7 @@ func (r *ScanTemplateCustomResource) verify(ctx context.Context, diags *diag.Dia
 		requireEcho(diags, scanTemplateCustomType, "description", plan.Description.ValueString(), *description, source)
 	}
 
-	unreported := verifySettings(diags, configured, details, source)
+	unreported := verifySettings(diags, scanTemplateCustomType, configured, details, source)
 
 	families, d := pluginFamilies(ctx, plan.PluginFamilies)
 	diags.Append(d...)

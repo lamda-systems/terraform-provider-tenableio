@@ -32,6 +32,7 @@ resource "tenableio_agent_group" "production" {
 - `owner` (String) The owner of the agent group.
 - `owner_id` (Number) The ID of the agent group owner.
 - `shared` (Number) Whether the agent group is shared.
+- `uuid` (String) The UUID of the agent group, which `agent_group_id` of a `tenableio_scan` takes.
 
 ## Import
 

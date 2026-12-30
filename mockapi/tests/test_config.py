@@ -8,6 +8,7 @@ from tenableio_mock.config import (
     DetailsSettings,
     OnOmit,
     PolicyDetailsSettings,
+    ScanEditor,
     ScanUpdateEcho,
     settings_from_env,
 )
@@ -22,6 +23,8 @@ def test_defaults_are_strict() -> None:
     assert settings.quirks.scan_details_settings is DetailsSettings.OMIT
     assert settings.quirks.scan_update_echo is ScanUpdateEcho.EMPTY
     assert settings.quirks.policy_details_settings is PolicyDetailsSettings.OMIT_INACTIVE
+    assert settings.quirks.on_omitted_scan_settings is OnOmit.CLEARS
+    assert settings.quirks.scan_editor is ScanEditor.REPORT
     assert settings.access_key == ""
     assert settings.seed is True
     assert settings.frozen_clock is True
@@ -37,6 +40,8 @@ def test_quirks_are_read_from_the_environment() -> None:
             "MOCK_SCAN_DETAILS_SETTINGS": "report",
             "MOCK_SCAN_UPDATE_ECHO": "object",
             "MOCK_POLICY_DETAILS_SETTINGS": "all",
+            "MOCK_OMITTED_SCAN_SETTINGS": "preserves",
+            "MOCK_SCAN_EDITOR": "forbidden",
         }
     )
     assert settings.quirks.on_omitted_description is OnOmit.PRESERVES
@@ -46,6 +51,8 @@ def test_quirks_are_read_from_the_environment() -> None:
     assert settings.quirks.scan_details_settings is DetailsSettings.REPORT
     assert settings.quirks.scan_update_echo is ScanUpdateEcho.OBJECT
     assert settings.quirks.policy_details_settings is PolicyDetailsSettings.ALL
+    assert settings.quirks.on_omitted_scan_settings is OnOmit.PRESERVES
+    assert settings.quirks.scan_editor is ScanEditor.FORBIDDEN
 
 
 @pytest.mark.parametrize("raw", ["1", "true", "TRUE", "yes", "on"])

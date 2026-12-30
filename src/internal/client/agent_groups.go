@@ -8,6 +8,8 @@ import (
 )
 
 type AgentGroup struct {
+	// UUID is what a scan's agent_group_id takes; every other endpoint accepts ID.
+	UUID         string `json:"uuid"`
 	ID           int    `json:"id"`
 	Name         string `json:"name"`
 	OwnerID      int    `json:"owner_id"`

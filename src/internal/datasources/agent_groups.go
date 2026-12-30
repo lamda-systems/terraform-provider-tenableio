@@ -22,6 +22,7 @@ type AgentGroupsDataSourceModel struct {
 
 type AgentGroupItemModel struct {
 	ID          types.Int64  `tfsdk:"id"`
+	UUID        types.String `tfsdk:"uuid"`
 	Name        types.String `tfsdk:"name"`
 	OwnerID     types.Int64  `tfsdk:"owner_id"`
 	Owner       types.String `tfsdk:"owner"`
@@ -45,7 +46,11 @@ func (d *AgentGroupsDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				Computed: true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"id":           schema.Int64Attribute{Computed: true},
+						"id": schema.Int64Attribute{Computed: true},
+						"uuid": schema.StringAttribute{
+							Description: "The UUID, which `agent_group_id` of a `tenableio_scan` takes.",
+							Computed:    true,
+						},
 						"name":         schema.StringAttribute{Computed: true},
 						"owner_id":     schema.Int64Attribute{Computed: true},
 						"owner":        schema.StringAttribute{Computed: true},
@@ -82,6 +87,7 @@ func (d *AgentGroupsDataSource) Read(ctx context.Context, req datasource.ReadReq
 	for i, g := range result.Groups {
 		groups[i] = AgentGroupItemModel{
 			ID:          types.Int64Value(int64(g.ID)),
+			UUID:        types.StringValue(g.UUID),
 			Name:        types.StringValue(g.Name),
 			OwnerID:     types.Int64Value(int64(g.OwnerID)),
 			Owner:       types.StringValue(g.Owner),

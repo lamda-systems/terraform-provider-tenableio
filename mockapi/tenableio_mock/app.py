@@ -226,6 +226,8 @@ def _install_admin(app: FastAPI, settings: Settings, store: Store) -> None:
                 "scan_details_settings": settings.quirks.scan_details_settings.value,
                 "scan_update_echo": settings.quirks.scan_update_echo.value,
                 "policy_details_settings": settings.quirks.policy_details_settings.value,
+                "on_omitted_scan_settings": settings.quirks.on_omitted_scan_settings.value,
+                "scan_editor": settings.quirks.scan_editor.value,
                 "lowercase_category_names": settings.quirks.lowercase_category_names,
                 "reject_unknown_fields": settings.quirks.reject_unknown_fields,
             },

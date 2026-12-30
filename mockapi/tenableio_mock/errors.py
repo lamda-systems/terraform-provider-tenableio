@@ -62,6 +62,10 @@ def bad_request(message: str, code: str = "") -> TenableError:
     return TenableError(status.HTTP_400_BAD_REQUEST, message, code)
 
 
+def forbidden(message: str) -> TenableError:
+    return TenableError(status.HTTP_403_FORBIDDEN, message)
+
+
 def not_found(message: str, code: str = "not_found") -> TenableError:
     return TenableError(status.HTTP_404_NOT_FOUND, message, code)
 

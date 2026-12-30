@@ -195,3 +195,75 @@ func TestScanResponsesRecordTheKeysTheyCarried(t *testing.T) {
 		}
 	}
 }
+
+func TestScannerRefAcceptsEveryForm(t *testing.T) {
+	tests := []struct {
+		body    string
+		want    ScannerRef
+		numeric int
+	}{
+		{`{"scanner_id":100001}`, "100001", 100001},
+		{`{"scanner_id":"100001"}`, "100001", 100001},
+		{`{"scanner_id":"00000000-0000-0000-0000-00000000000000000000000000001"}`,
+			"00000000-0000-0000-0000-00000000000000000000000000001", 0},
+		{`{"scanner_id":"AUTO-ROUTED"}`, AutoRouted, 0},
+		{`{"scanner_id":null}`, "", 0},
+		{`{}`, "", 0},
+	}
+	for _, tt := range tests {
+		var info ScanInfo
+		if err := json.Unmarshal([]byte(tt.body), &info); err != nil {
+			t.Errorf("%s: %v", tt.body, err)
+			continue
+		}
+		if tt.want == "" {
+			if info.ScannerID != nil {
+				t.Errorf("%s: got %q, want nil", tt.body, *info.ScannerID)
+			}
+		} else if info.ScannerID == nil || *info.ScannerID != tt.want {
+			t.Errorf("%s: got %v, want %q", tt.body, info.ScannerID, tt.want)
+		}
+		if id := info.ScannerID.NumericID(); (id == nil) != (tt.numeric == 0) || id != nil && *id != tt.numeric {
+			t.Errorf("%s: numeric id = %v, want %d", tt.body, id, tt.numeric)
+		}
+	}
+	if err := json.Unmarshal([]byte(`{"scanner_id":{}}`), new(ScanInfo)); err == nil {
+		t.Error("an object was accepted as a scanner_id")
+	}
+}
+
+func TestScanSettingsMarshal(t *testing.T) {
+	encode := func(s ScanSettings) map[string]any {
+		t.Helper()
+		data, err := json.Marshal(ScanCreateRequest{UUID: "u", Settings: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Settings map[string]any `json:"settings"`
+		}
+		if err := json.Unmarshal(data, &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Settings
+	}
+
+	// Template settings sit beside the generic ones, which they cannot shadow.
+	got := encode(ScanSettings{Name: "n", Template: map[string]any{"udp_ping": "yes", "name": "shadow"}})
+	if got["udp_ping"] != "yes" || got["name"] != "n" {
+		t.Errorf("settings = %v", got)
+	}
+
+	got = encode(ScanSettings{Name: "n", ScannerID: 5, TargetNetworkUUID: "net"})
+	if got["scanner_id"] != AutoRouted || got["target_network_uuid"] != "net" {
+		t.Errorf("auto-routed settings = %v", got)
+	}
+
+	// nil leaves a list out; an empty one clears it.
+	if _, sent := encode(ScanSettings{Name: "n"})["agent_group_id"]; sent {
+		t.Error("an unset list was sent")
+	}
+	if list, sent := encode(ScanSettings{Name: "n", AgentGroupIDs: []string{}})["agent_group_id"].([]any); !sent || len(list) != 0 {
+		t.Error("an emptied list was not sent as []")
+	}
+}
