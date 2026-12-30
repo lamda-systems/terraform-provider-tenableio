@@ -101,7 +101,18 @@ func (s ScanSettings) MarshalJSON() ([]byte, error) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		return nil, err
 	}
-	body := make(map[string]any, len(fields)+len(s.Template)+1)
+	const maxInt = int(^uint(0) >> 1)
+	capacity := len(fields)
+	if capacity > maxInt-len(s.Template) {
+		return nil, fmt.Errorf("scan settings too large")
+	}
+	capacity += len(s.Template)
+	if capacity == maxInt {
+		return nil, fmt.Errorf("scan settings too large")
+	}
+	capacity++
+
+	body := make(map[string]any, capacity)
 	for key, value := range s.Template {
 		body[key] = value
 	}
