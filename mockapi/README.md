@@ -45,6 +45,7 @@ Any syntactically valid `X-ApiKeys` header is accepted unless you pin
 | Agent groups | `POST`/`GET` `/scanners/null/agent-groups`, `GET`/`DELETE` `/…/{id}` |
 | Scanners | `GET /scanners`, `GET /scanners/{id}` (read-only) |
 | Templates | `GET /editor/{type}/templates`, `GET /editor/{type}/templates/{uuid}` (read-only; `scan`, `policy`, `remediation`) |
+| Scan configurations | `GET /editor/scan/{id}` |
 | Policies (user-defined scan templates) | `POST`/`GET` `/policies`, `GET`/`PUT`/`DELETE` `/policies/{id}` |
 | Scans | `POST`/`GET` `/scans`, `GET`/`PUT`/`DELETE` `/scans/{id}` |
 | Workbenches | `GET /workbenches/assets`, `GET /workbenches/assets/{id}/info` (read-only) |
@@ -147,6 +148,8 @@ every combination** — that is what the switches are for.
 | `MOCK_SCAN_DETAILS_SETTINGS` | `omit` | `report` | Whether `GET /scans/{id}` echoes back `description`, `scan_time_window` and the two timestamps |
 | `MOCK_SCAN_UPDATE_ECHO` | `empty` | `object` | Whether `PUT /scans/{id}` answers with no body or with the bare scan object |
 | `MOCK_POLICY_DETAILS_SETTINGS` | `omit_inactive` | `all` | Whether `GET /policies/{id}` leaves out settings whose toggle is off, as the documented example does |
+| `MOCK_OMITTED_SCAN_SETTINGS` | `clears` | `preserves` | Whether a `PUT /scans/{id}` that leaves out a template setting resets it or keeps it |
+| `MOCK_SCAN_EDITOR` | `report` | `forbidden` | Whether `GET /editor/scan/{id}` answers, or refuses with a 403 as it does to a role below Standard |
 | `MOCK_REJECT_UNKNOWN_FIELDS` | off | on | Lint mode: 400 on a body field the endpoint does not define |
 
 Why these matter:

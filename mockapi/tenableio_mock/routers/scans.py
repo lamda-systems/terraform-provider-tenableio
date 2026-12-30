@@ -28,6 +28,15 @@ and the divergence is faithful:
   response is. That echo is the only place an update's description comes back
   from, so a provider has to verify what it wrote when the body is there and
   accept not being able to when it is not.
+* ``PUT /scans/{id}`` without a ``scanner_id`` moves the scan to the default
+  cloud scanner, and without a ``folder_id`` to the main folder. Both are
+  documented, unlike what happens to a template setting that is left out.
+* ``info.scanner_id`` is the scanner's **uuid**, or ``AUTO-ROUTED``, though a
+  request takes the numeric id. ``MOCK_SCAN_DETAILS_SETTINGS=report`` returns the
+  number instead.
+* Template settings are accepted beside the others in ``settings``, a setting
+  the template does not define is discarded without an error, and only
+  ``GET /editor/scan/{id}`` reports them.
 
 Anything that flattens these into one shape is not reproducing the API.
 """
@@ -39,15 +48,28 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from ..config import DetailsSettings, ScanUpdateEcho
+from ..config import DetailsSettings, OnOmit, ScanUpdateEcho
+from ..editor_form import defined_settings
 from ..errors import bad_request, not_found
 from ..models import ScanCreate, ScanSettings, ScanUpdate
 from ..store import Store, unix_seconds
+from ..templates import find_template
 from ._common import find_by_ref, get_settings, get_store, reject_unknown, resolve_on_omit
 
 router = APIRouter(tags=["scans"])
 
 MAX_DESCRIPTION = 3000
+AUTO_ROUTED = "AUTO-ROUTED"
+
+#: Generic settings that are stored and shown by the editor as they were sent.
+OPTIONS = (
+    "agent_group_id", "agent_scan_launch_type", "triggers", "target_groups", "asset_lists",
+    "target_network_uuid", "tag_targets_ip_selection", "use_tag_rules_as_targets",
+    "include_aggregate", "sms", "filters", "filter_type", "acls",
+)
+LIST_OPTIONS = {"agent_group_id", "triggers", "target_groups", "asset_lists", "filters", "acls"}
+AGENT_OPTIONS = {"agent_group_id", "agent_scan_launch_type", "triggers"}
+
 LAUNCH_VALUES = {"ON_DEMAND", "DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 
 
@@ -68,7 +90,17 @@ def _validate(settings_body: ScanSettings, store: Store) -> None:
             f"The specified folder {settings_body.folder_id} does not exist.",
             code="not_found",
         )
-    if settings_body.scanner_id and settings_body.scanner_id not in store.scanners:
+    extra = settings_body.model_extra or {}
+    for key in LIST_OPTIONS & extra.keys():
+        if not isinstance(extra[key], list):
+            raise bad_request(f"{key} must be an array.")
+    for acl in extra.get("acls", []):
+        if acl.get("permissions") not in {0, 16, 32, 64, 128}:
+            raise bad_request(f"Invalid scan permissions {acl.get('permissions')!r}.")
+    if settings_body.scanner_id == AUTO_ROUTED:
+        if not extra.get("target_network_uuid"):
+            raise bad_request("target_network_uuid is required for an auto-routed scan.")
+    elif settings_body.scanner_id and settings_body.scanner_id not in store.scanners:
         raise bad_request(
             f"The specified scanner {settings_body.scanner_id} does not exist.",
             code="not_found",
@@ -78,6 +110,31 @@ def _validate(settings_body: ScanSettings, store: Store) -> None:
             f"The specified policy {settings_body.policy_id} does not exist.",
             code="not_found",
         )
+
+
+def _place(scan: dict[str, Any], s: ScanSettings, store: Store) -> None:
+    """Set the scanner and the folder, falling back to the documented defaults."""
+    scan["auto_routed"] = s.scanner_id == AUTO_ROUTED
+    default_scanner = next(iter(store.scanners), 0)
+    scan["scanner_id"] = 0 if scan["auto_routed"] else s.scanner_id or default_scanner
+    main = next((f["id"] for f in store.folders.values() if f["type"] == "main"), 0)
+    scan["folder_id"] = s.folder_id or main
+
+
+def _store_extra(scan: dict[str, Any], s: ScanSettings, template_uuid: str) -> None:
+    """Merge the generic options and the settings the template defines."""
+    template = find_template("scan", template_uuid)
+    defined = defined_settings(template)
+    is_agent = bool(template and template["is_agent"])
+    for key, value in (s.model_extra or {}).items():
+        if key in OPTIONS:
+            if key in AGENT_OPTIONS and template and not is_agent:
+                continue
+            scan["options"][key] = value
+        elif key in defined:
+            if isinstance(value, bool) or not isinstance(value, (str, int)):
+                raise bad_request(f"Setting {key!r} must be a string or an integer.")
+            scan["template_settings"][key] = str(value)
 
 
 def _find(store: Store, scan_id: str) -> dict[str, Any]:
@@ -126,7 +183,7 @@ def _info_payload(scan: dict[str, Any], store: Store, *, settings: bool = False)
         "name": scan["name"],
         "policy_id": scan["policy_id"],
         "folder_id": scan["folder_id"],
-        "scanner_id": scan["scanner_id"],
+        "scanner_id": AUTO_ROUTED if scan["auto_routed"] else scanner["uuid"] if scanner else None,
         "targets": scan["text_targets"],
         "tag_targets": scan["tag_targets"] or None,
         "starttime": scan["starttime"],
@@ -140,6 +197,8 @@ def _info_payload(scan: dict[str, Any], store: Store, *, settings: bool = False)
         "scanner_name": scanner["name"] if scanner else None,
     }
     if settings:
+        if scanner:
+            info["scanner_id"] = scan["scanner_id"]
         info["description"] = scan["description"]
         info["scan_time_window"] = scan["scan_time_window"]
         info["creation_date"] = scan["creation_date"]
@@ -183,8 +242,6 @@ async def create_scan(body: ScanCreate, request: Request) -> dict[str, Any]:
             "name": s.name,
             "description": s.description or "",
             "policy_id": s.policy_id or 0,
-            "folder_id": s.folder_id or 0,
-            "scanner_id": s.scanner_id or 0,
             "text_targets": s.text_targets or "",
             "tag_targets": s.tag_targets or [],
             "starttime": s.starttime or "",
@@ -199,9 +256,19 @@ async def create_scan(body: ScanCreate, request: Request) -> dict[str, Any]:
             "last_modification_date": stamp,
             "type": "public",
             "template_uuid": body.uuid,
+            "options": {},
+            "template_settings": {},
         }
+        _place(scan, s, store)
+        _store_extra(scan, s, body.uuid)
         store.scans[scan["id"]] = scan
-        return {"scan": _detail_payload(scan)}
+        # The documented response names the assigned scanner by uuid only, and
+        # carries no folder.
+        payload = _detail_payload(scan)
+        del payload["folder_id"]
+        if not s.scanner_id or scan["auto_routed"]:
+            payload["scanner_id"] = None
+        return {"scan": payload}
 
 
 @router.get("/scans")
@@ -244,8 +311,6 @@ async def update_scan(scan_id: str, body: ScanUpdate, request: Request) -> Respo
         scan["enabled"] = s.enabled
         for field, key in (
             ("policy_id", "policy_id"),
-            ("folder_id", "folder_id"),
-            ("scanner_id", "scanner_id"),
             ("text_targets", "text_targets"),
             ("tag_targets", "tag_targets"),
             ("starttime", "starttime"),
@@ -260,6 +325,10 @@ async def update_scan(scan_id: str, body: ScanUpdate, request: Request) -> Respo
                 scan[key] = value
         if body.uuid:
             scan["template_uuid"] = body.uuid
+        _place(scan, s, store)
+        if settings.quirks.on_omitted_scan_settings is OnOmit.CLEARS:
+            scan["template_settings"] = {}
+        _store_extra(scan, s, scan["template_uuid"])
         scan["last_modification_date"] = unix_seconds(store.now())
 
         if settings.quirks.scan_update_echo is ScanUpdateEcho.OBJECT:

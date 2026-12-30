@@ -193,7 +193,25 @@ Lint and security run in parallel, and the build/test job runs only if both pass
 
 Merging to `main` releases automatically once CI passes: the workflow tags the commit, then GoReleaser builds the binaries and GPG-signs the checksums.
 
-The version bump is inferred from the branch name in the merge commit: `major/…` and `minor/…` bump those components, and **everything else is a patch bump**. Name the branch accordingly before merging. To land a change without releasing, include `[skip release]` (with the space) in the commit message.
+The version bump is inferred from the branch name in the merge commit: `major/…` and `minor/…` bump those components, and **everything else is a patch bump**. Name the branch accordingly before merging. A squash merge drops the branch name, so put `major/` or `minor/` in the PR title instead. To land a change without releasing, include `[skip release]` (with the space) in the commit message. A commit that already has a release is not released again.
+
+### Manual operations
+
+The **gs-ops** workflow (Actions > gs-ops > Run workflow) runs on any branch you pick:
+
+| Operation | Does |
+|---|---|
+| `ci` | Lint, security and tests |
+| `cd` | Releases, without running the checks |
+| `cicd` | Runs the checks, then releases if they pass |
+
+`version` sets the version to release, for example `0.7.0-beta.1`. Left empty, it is worked out from the last stable release: on `main` as above, on any other branch from the branch name and as a numbered beta, so `minor/scan-settings` gives `v0.7.0-beta.1`, then `v0.7.0-beta.2`.
+
+Terraform installs a pre-release only when its exact version is pinned:
+
+```terraform
+version = "0.7.0-beta.1"
+```
 
 ## Documentation
 

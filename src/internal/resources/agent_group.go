@@ -25,6 +25,7 @@ type AgentGroupResource struct {
 
 type AgentGroupResourceModel struct {
 	ID          types.Int64  `tfsdk:"id"`
+	UUID        types.String `tfsdk:"uuid"`
 	Name        types.String `tfsdk:"name"`
 	OwnerID     types.Int64  `tfsdk:"owner_id"`
 	Owner       types.String `tfsdk:"owner"`
@@ -58,6 +59,10 @@ func (r *AgentGroupResource) Schema(_ context.Context, _ resource.SchemaRequest,
 					stringplanmodifier.RequiresReplace(),
 				},
 				Validators: []validator.String{NoSurroundingWhitespace()},
+			},
+			"uuid": schema.StringAttribute{
+				Description: "The UUID of the agent group, which `agent_group_id` of a `tenableio_scan` takes.",
+				Computed:    true,
 			},
 			"owner_id": schema.Int64Attribute{
 				Description: "The ID of the agent group owner.",
@@ -169,6 +174,7 @@ func (r *AgentGroupResource) ImportState(ctx context.Context, req resource.Impor
 
 func (r *AgentGroupResource) mapToState(ag *client.AgentGroup, state *AgentGroupResourceModel) {
 	state.ID = types.Int64Value(int64(ag.ID))
+	state.UUID = readOptionalString(types.StringNull(), ag.UUID)
 	state.Name = types.StringValue(ag.Name)
 	state.OwnerID = types.Int64Value(int64(ag.OwnerID))
 	state.Owner = types.StringValue(ag.Owner)
@@ -192,6 +198,7 @@ func (r *AgentGroupResource) mapToState(ag *client.AgentGroup, state *AgentGroup
 // there the API is the source of truth.
 func (r *AgentGroupResource) applyComputed(ag *client.AgentGroup, state *AgentGroupResourceModel) {
 	state.ID = types.Int64Value(int64(ag.ID))
+	state.UUID = readOptionalString(types.StringNull(), ag.UUID)
 	state.OwnerID = types.Int64Value(int64(ag.OwnerID))
 	state.Owner = types.StringValue(ag.Owner)
 	state.Shared = types.Int64Value(int64(ag.Shared))

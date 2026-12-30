@@ -32,6 +32,25 @@ FEATURES:
   for the other kind of template (network or agent). A `moved` block migrates a
   `tenableio_policy` without recreating it.
 
+ENHANCEMENTS:
+
+* `tenableio_scan` takes the settings of its template directly, in the same typed
+  `discovery`, `assessment`, `report`, `advanced` and `agent` blocks as
+  `tenableio_scan_template_custom`. They conflict with `policy_id`. Removing a
+  setting never replaces the scan, which would delete its results; the plan warns
+  instead.
+* `tenableio_scan`: new arguments `agent_group_id`, `agent_scan_launch_type`,
+  `triggers`, `target_groups`, `asset_lists`, `target_network_uuid`
+  (auto-routing), `tag_targets_ip_selection`, `use_tag_rules_as_targets`,
+  `include_aggregate`, `sms`, `filters`, `filter_type`, `acls` and `launch_now`.
+* `tenableio_scan` reads the scan's configuration as well as its results. Changes
+  made outside Terraform to its settings, `description` and `scan_time_window` are
+  detected, and an import includes the description, time window, scanner and every
+  setting that differs from the template's default. This needs the Standard role;
+  without it, scans work as before.
+* `tenableio_agent_group` and `tenableio_agent_groups` export `uuid`, which
+  `tenableio_scan.agent_group_id` takes.
+
 DEPRECATIONS:
 
 * `tenableio_policy` is deprecated in favour of `tenableio_scan_template_custom`,
@@ -43,6 +62,12 @@ DEPRECATIONS:
 
 BUG FIXES:
 
+* `tenableio_scan`: an update no longer moves a scan whose configuration leaves out
+  `scanner_id` or `folder_id` to the default cloud scanner or the main folder. Both
+  now keep the value Tenable.io reports, so removing one from the configuration
+  leaves the scan where it is.
+* `tenableio_scan`: a scanner reported by uuid, or as `AUTO-ROUTED`, no longer fails
+  the refresh.
 * `tenableio_policy` read its name, description and metadata from the wrong
   shape. `GET /policies/{id}` nests the settings and carries no metadata, so
   every create failed with "Tenable.io stored name as """. It now reads the

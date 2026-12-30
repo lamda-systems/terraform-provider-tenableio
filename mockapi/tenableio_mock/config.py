@@ -82,6 +82,17 @@ class PolicyDetailsSettings(str, Enum):
     ALL = "all"
 
 
+class ScanEditor(str, Enum):
+    """Whether ``GET /editor/scan/{id}`` answers.
+
+    It needs a higher role than the scan endpoints do, so keys that manage scans
+    can still be refused here. A provider has to keep working without it.
+    """
+
+    REPORT = "report"
+    FORBIDDEN = "forbidden"
+
+
 @dataclass(frozen=True)
 class Quirks:
     """Behaviours that are undocumented, or documented inconsistently.
@@ -130,6 +141,15 @@ class Quirks:
     #: Which settings ``GET /policies/{id}`` reports. See
     #: :class:`PolicyDetailsSettings`.
     policy_details_settings: PolicyDetailsSettings = PolicyDetailsSettings.OMIT_INACTIVE
+
+    #: What ``PUT /scans/{id}`` does to a template setting the body leaves out.
+    #:
+    #: The docs promise that a *policy* update preserves omitted settings and say
+    #: nothing about a scan.
+    on_omitted_scan_settings: OnOmit = OnOmit.CLEARS
+
+    #: Whether ``GET /editor/scan/{id}`` answers. See :class:`ScanEditor`.
+    scan_editor: ScanEditor = ScanEditor.REPORT
 
     #: Reject request bodies carrying fields the endpoint does not define.
     #:
@@ -191,6 +211,10 @@ def settings_from_env(env: dict[str, str] | None = None) -> Settings:
         ``empty`` (default) or ``object``.
     ``MOCK_POLICY_DETAILS_SETTINGS``
         ``omit_inactive`` (default, as the documented example) or ``all``.
+    ``MOCK_OMITTED_SCAN_SETTINGS``
+        ``clears`` (default) or ``preserves``.
+    ``MOCK_SCAN_EDITOR``
+        ``report`` (default) or ``forbidden``.
     ``MOCK_LOWERCASE_CATEGORY_NAMES``
         Default off.
     ``MOCK_REJECT_UNKNOWN_FIELDS``
@@ -222,6 +246,8 @@ def settings_from_env(env: dict[str, str] | None = None) -> Settings:
             policy_details_settings=_env_enum(
                 "MOCK_POLICY_DETAILS_SETTINGS", PolicyDetailsSettings, PolicyDetailsSettings.OMIT_INACTIVE
             ),
+            on_omitted_scan_settings=_env_on_omit("MOCK_OMITTED_SCAN_SETTINGS"),
+            scan_editor=_env_enum("MOCK_SCAN_EDITOR", ScanEditor, ScanEditor.REPORT),
             lowercase_category_names=_env_bool("MOCK_LOWERCASE_CATEGORY_NAMES", False),
             reject_unknown_fields=_env_bool("MOCK_REJECT_UNKNOWN_FIELDS", False),
         ),

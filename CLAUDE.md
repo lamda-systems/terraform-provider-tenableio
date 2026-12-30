@@ -125,7 +125,8 @@ Where the docs genuinely leave a behaviour unresolved, the mock does not guess:
 it implements the conservative reading and exposes the alternative as an
 environment variable (`MOCK_OMITTED_DESCRIPTION`, `MOCK_OMITTED_FILTERS`,
 `MOCK_LOWERCASE_CATEGORY_NAMES`, `MOCK_SCAN_DETAILS_SETTINGS`,
-`MOCK_SCAN_UPDATE_ECHO`, `MOCK_POLICY_DETAILS_SETTINGS`). **A correct provider passes under every
+`MOCK_SCAN_UPDATE_ECHO`, `MOCK_POLICY_DETAILS_SETTINGS`,
+`MOCK_OMITTED_SCAN_SETTINGS`, `MOCK_SCAN_EDITOR`). **A correct provider passes under every
 combination** — testing one setting proves nothing. `MOCK_OMITTED_DESCRIPTION=preserves`
 and `MOCK_LOWERCASE_CATEGORY_NAMES=1` reproduce the "Provider produced
 inconsistent result after apply" failures on `.description` and `.name`; the two
@@ -154,6 +155,8 @@ GitHub Actions workflow (`.github/workflows/ci.yml`):
 - Weekly scheduled run (Monday 04:25 UTC) for CodeQL and security checks
 - Security job: CodeQL analysis, gosec (SARIF), govulncheck (JSON artifact)
 - Build job: tests with coverage, Cobertura XML report, PR coverage comment
+- `release.yml` releases `main` after a successful CI run; `gs-ops.yml` is the manual entry point (`ci`, `cd`, `cicd`, on any branch, with an optional version). It calls `ci.yml` and `release.yml` rather than repeating them, so change the steps there
+- `.github/scripts/next-version.sh` decides the version for both. Off `main` an automatic version is always a beta, pre-release tags never count as the last version, and a commit already released is skipped (the weekly CI run used to release it again)
 - Dependabot is configured for Go module and GitHub Actions updates (`.github/dependabot.yml`)
 
 ## Pre-commit Hook
@@ -359,11 +362,41 @@ What the code does now, and why each piece is load-bearing:
   one: the `PUT` echo first (`UpdateScan` returns it; `Scan` is nil for an empty
   body), then the details response. When neither does, the description is simply
   unverifiable and state keeps the planned value — which is what was sent.
-- The cost is accepted deliberately: an out-of-band edit to a field this endpoint
-  does not report goes undetected, and an imported scan starts without those
-  values. `GET /editor/scan/{id}` does report the stored settings (under
-  `settings.basic.inputs[]`, keyed by `id`) and would restore drift detection at
-  the price of a second call per read; it is not wired up.
+- An out-of-band edit to a field no response reports goes undetected. That is
+  accepted deliberately.
+
+### Template settings on a scan
+
+`GET /editor/scan/{id}` is the one response that reports the settings a scan is
+configured with. It answers with the UI's form, not an object: nested inputs whose
+`id` is the API key and whose `default` is the stored value.
+`client.EditorSettings` flattens it, and `scan_settings.go` holds everything the
+scan does with it. Rules, each load-bearing:
+
+- **The blocks come from the `scanSettings` table**, shared with
+  `tenableio_scan_template_custom`. Adding a row adds it to both.
+- **Removing a setting warns; it never replaces the scan.** Replacing a scan deletes
+  its results. This is deliberately different from the template resource.
+- **Only the selected option of an input is followed.** The same key can sit under
+  several options with different values.
+- **`scanConfig.Setting` drops any value the setting is not documented to take**, and
+  empty ones. The form is documented only by example, so a value that cannot be
+  compared counts as not reported rather than as drift.
+- **The editor call is allowed to fail.** It needs the Standard role, scans only Scan
+  Operator. A failure is a warning when settings are tracked, and silent otherwise.
+- **Import adopts only what differs from the template's defaults**, so the first plan
+  names what the configuration is missing.
+- **`scanner_id` and `folder_id` are Optional+Computed.** An update without them moves
+  the scan to the default cloud scanner and the main folder (documented).
+- **`info.scanner_id` is a uuid or `AUTO-ROUTED`**, not the numeric id. Decode scanners
+  as `client.ScannerRef`, and never write a uuid into the numeric attribute.
+- Not implemented: `owner_id` (update-only, and a transfer takes away the access the
+  next update needs), `scheduleScan` and `scanner_type` (their relation to `enabled`
+  and `scanner_id` is undocumented), uploaded-file settings, `credentials`,
+  `plugins` and `audits`.
+
+**Unverified against a live tenant**: that a scan's form reports stored values in
+`default` for every setting, and what an update does to a setting it is not sent.
 
 ## Import IDs
 
@@ -455,8 +488,8 @@ to detect out-of-band deletion.
 
 `qa/` runs real Terraform against the mock. `./qa/run.sh` builds the provider,
 points Terraform at it with `dev_overrides` (no registry, no `terraform init`),
-and drives three stacks (`tags`, `core`, `templates`) through apply → re-plan →
-re-apply → import (`core` only) → destroy under four mock profiles. Details in [qa/README.md](qa/README.md).
+and drives four stacks (`tags`, `core`, `templates`, `scans`) through apply → re-plan →
+re-apply → import (`core` and `scans`) → destroy under four mock profiles. Details in [qa/README.md](qa/README.md).
 
 The assertion that earns its keep is **the second plan being empty**: that is
 what proves the provider persisted exactly what it planned. `qa/guards/` holds

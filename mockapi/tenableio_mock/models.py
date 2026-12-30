@@ -152,7 +152,8 @@ class ScanSettings(_Body):
     description: str | None = None
     policy_id: int | None = None
     folder_id: int | None = None
-    scanner_id: int | None = None
+    # A numeric id, a scanner uuid, or AUTO-ROUTED.
+    scanner_id: int | str | None = None
     text_targets: str | None = None
     tag_targets: list[str] | None = None
     file_targets: str | None = None

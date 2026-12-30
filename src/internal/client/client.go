@@ -157,3 +157,10 @@ func IsNotFound(err error) bool {
 	}
 	return false
 }
+
+// IsForbidden reports whether err was caused by a 403 from the API: the keys are
+// valid, but their role or permissions do not cover the request.
+func IsForbidden(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden
+}

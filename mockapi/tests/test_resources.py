@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import AUTH
+from conftest import AUTH, make_client
+from tenableio_mock.config import OnOmit, ScanEditor
 
 TEMPLATE = "ab4bacd2-05f6-425c-9d79-3ba7478a1d9a"
 
@@ -254,8 +255,10 @@ def test_scan_get_returns_the_renamed_info_shape(client: TestClient) -> None:
     assert info["targets"] == "10.0.0.0/24"
     assert info["notification_email_address"] == "ops@example.com"
     assert info["scan_type"] == scan["type"]
-    # The scanner's name, not the template: this scan has no scanner.
-    assert info["scanner_name"] is None
+    # The scanner's name, not the template, and its uuid, not its id. This scan
+    # asked for no scanner, so it got the default one.
+    assert info["scanner_name"] == "US Cloud Scanner"
+    assert info["scanner_id"] == client.get("/scanners/100001", headers=AUTH).json()["uuid"]
     assert TEMPLATE not in info.values()
     # The POST spellings must be absent, or a provider could read the wrong key.
     assert "id" not in info
@@ -397,6 +400,81 @@ def test_scan_delete(client: TestClient) -> None:
     scan = make_scan(client)
     assert client.delete(f"/scans/{scan['id']}", headers=AUTH).status_code == 200
     assert client.get(f"/scans/{scan['id']}", headers=AUTH).status_code == 404
+
+
+def _config(client: TestClient, scan_id: int) -> dict:
+    """The editor form of a scan, flattened to ``{id: default}``."""
+    response = client.get(f"/editor/scan/{scan_id}", headers=AUTH)
+    assert response.status_code == 200, response.text
+    found: dict = {}
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            if "id" in node and "default" in node:
+                found[node["id"]] = node["default"]
+            for child in node.values():
+                walk(child)
+
+    walk(response.json()["settings"])
+    return found
+
+
+def test_scan_settings_are_reported_only_by_the_editor(client: TestClient) -> None:
+    scan = make_scan(client, portscan_range="1-1024", not_a_setting="x", target_groups=[2, 8])
+    info = client.get(f"/scans/{scan['id']}", headers=AUTH).json()["info"]
+    assert "portscan_range" not in scan and "portscan_range" not in info
+
+    config = _config(client, scan["id"])
+    assert config["portscan_range"] == "1-1024"
+    assert config["target_groups"] == [2, 8]
+    assert "not_a_setting" not in config
+
+
+def test_editor_nests_dependent_settings_under_their_toggle(client: TestClient) -> None:
+    scan = make_scan(client)
+    form = client.get(f"/editor/scan/{scan['id']}", headers=AUTH).json()["settings"]
+    inputs = form["advanced"]["groups"][0]["sections"][0]["inputs"]
+    toggle = next(i for i in inputs if i["id"] == "scan_webapps")
+    nested = next(o for o in toggle["options"] if o["name"] == "yes")["sections"][0]["inputs"]
+    assert "webcrawl_max_depth" in {i["id"] for i in nested}
+    assert "webcrawl_max_depth" not in {i["id"] for i in inputs}
+
+
+@pytest.mark.parametrize(("policy", "expected"), [(OnOmit.CLEARS, "default"), (OnOmit.PRESERVES, "1-1024")])
+def test_scan_update_omitting_a_setting(policy: OnOmit, expected: str) -> None:
+    client = make_client(on_omitted_scan_settings=policy)
+    scan = make_scan(client, portscan_range="1-1024")
+    client.put(f"/scans/{scan['id']}", json={"settings": {"name": "x"}}, headers=AUTH)
+    assert _config(client, scan["id"])["portscan_range"] == expected
+
+
+def test_scan_update_omitting_the_scanner_moves_it_to_the_default(client: TestClient) -> None:
+    folder_id = client.post("/folders", json={"name": "Terraform"}, headers=AUTH).json()["id"]
+    scan = make_scan(client, scanner_id=100002, folder_id=folder_id)
+    client.put(f"/scans/{scan['id']}", json={"settings": {"name": "x"}}, headers=AUTH)
+    info = client.get(f"/scans/{scan['id']}", headers=AUTH).json()["info"]
+    assert info["scanner_name"] == "US Cloud Scanner"
+    assert info["folder_id"] != folder_id
+
+
+def test_auto_routed_scan_needs_a_network(client: TestClient) -> None:
+    settings = {"name": "x", "scanner_id": "AUTO-ROUTED"}
+    body = {"uuid": TEMPLATE, "settings": settings}
+    assert client.post("/scans", json=body, headers=AUTH).status_code == 400
+    settings["target_network_uuid"] = "00000000-0000-0000-0000-000000000000"
+    scan = client.post("/scans", json=body, headers=AUTH).json()["scan"]
+    info = client.get(f"/scans/{scan['id']}", headers=AUTH).json()["info"]
+    assert info["scanner_id"] == "AUTO-ROUTED"
+
+
+def test_scan_editor_can_be_forbidden() -> None:
+    client = make_client(scan_editor=ScanEditor.FORBIDDEN)
+    scan = make_scan(client)
+    assert client.get(f"/editor/scan/{scan['id']}", headers=AUTH).status_code == 403
+    assert client.get(f"/scans/{scan['id']}", headers=AUTH).status_code == 200
 
 
 # -- workbenches -----------------------------------------------------------

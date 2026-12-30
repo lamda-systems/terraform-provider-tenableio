@@ -26,8 +26,8 @@ For each stack, in order:
 4. **outputs match** their expected values — the checks in `check_outputs`
    pin the things that must survive a round trip, like a description defaulting
    to `""` and a name being echoed back unfolded.
-5. **imports reproduce the same objects** (`core` only). Each resource in
-   `IMPORTS` is dropped from state and imported again, by id or uuid. Ids and
+5. **imports reproduce the same objects** (`core` and `scans`). Each resource in
+   `IMPORTS_<stack>` is dropped from state and imported again, by id or uuid. Ids and
    `template_uuid` must match, nothing may be created or replaced, and the plan
    must be empty after one apply.
 6. **destroy** succeeds.
@@ -41,8 +41,8 @@ behaviour production actually implements.
 | Profile | Mock configuration | Asks |
 |---|---|---|
 | `strict` | defaults | Does the provider work against the conservative reading? |
-| `preserve` | `MOCK_OMITTED_DESCRIPTION=preserves`, `MOCK_OMITTED_FILTERS=preserves` | Does it survive an API that keeps fields left out of an update? |
-| `normalise` | `MOCK_LOWERCASE_CATEGORY_NAMES=1` | Does it cope with an API that rewrites what it was sent? |
+| `preserve` | `MOCK_OMITTED_DESCRIPTION=preserves`, `MOCK_OMITTED_FILTERS=preserves`, `MOCK_OMITTED_SCAN_SETTINGS=preserves` | Does it survive an API that keeps fields left out of an update? |
+| `normalise` | `MOCK_LOWERCASE_CATEGORY_NAMES=1`, `MOCK_SCAN_EDITOR=forbidden` | Does it cope with an API that rewrites what it was sent, and with keys that may not read a scan's configuration? |
 | `echo` | `MOCK_SCAN_DETAILS_SETTINGS=report`, `MOCK_SCAN_UPDATE_ECHO=object` | Does it cope with scan endpoints that report *more* than production does? |
 
 `preserve` is the one that used to break. A provider that declares `description`
@@ -90,8 +90,9 @@ fails if the guard does not fire.
 |---|---|
 | `stacks/tags` | `tag_category`, `tag_value` (static and dynamic, single- and multi-valued filters, `and` + `or`), and the three tag data sources |
 | `stacks/core` | `folder`, `network`, `agent_group`, `exclusion`, `policy`, `scan`, and their data sources, wired together so dependency ordering is exercised too |
+| `stacks/scans` | `scan` with its template's settings and generic options: a network, an agent and an auto-routed scan, and one that leaves its scanner and folder to Tenable.io |
 
-Both stacks deliberately include resources that omit optional attributes, so the
+The stacks deliberately include resources that omit optional attributes, so the
 schema defaults (`""`, `180`, `private`) are pinned end to end rather than only
 in the happy path.
 

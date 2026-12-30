@@ -33,7 +33,7 @@ PID_FILE="$QA_DIR/.mock.pid"
 LOG_FILE="$QA_DIR/.mock.log"
 TFRC="$QA_DIR/.dev.tfrc"
 
-STACKS=(tags core templates)
+STACKS=(tags core templates scans)
 
 # Quirk profiles. A correct provider must survive every one of them: the docs
 # do not say which the live API implements, so passing under only the default
@@ -41,7 +41,8 @@ STACKS=(tags core templates)
 #
 #   strict     the conservative reading of every ambiguous behaviour
 #   preserve   updates that omit a field leave the stored value alone
-#   normalise  the API folds category names to lower case
+#   normalise  the API folds category names to lower case, and refuses to show a
+#              scan's configuration, as it does to keys whose role is too low
 #   echo       the scan endpoints report more than live Tenable.io does: the
 #              details response echoes the submitted settings and the update
 #              answers with the scan object. The other three run the faithful
@@ -73,8 +74,8 @@ expected_error() {
 profile_env() {
   case "$1" in
     strict)    echo "" ;;
-    preserve)  echo "MOCK_OMITTED_DESCRIPTION=preserves MOCK_OMITTED_FILTERS=preserves" ;;
-    normalise) echo "MOCK_LOWERCASE_CATEGORY_NAMES=1" ;;
+    preserve)  echo "MOCK_OMITTED_DESCRIPTION=preserves MOCK_OMITTED_FILTERS=preserves MOCK_OMITTED_SCAN_SETTINGS=preserves" ;;
+    normalise) echo "MOCK_LOWERCASE_CATEGORY_NAMES=1 MOCK_SCAN_EDITOR=forbidden" ;;
     echo)      echo "MOCK_SCAN_DETAILS_SETTINGS=report MOCK_SCAN_UPDATE_ECHO=object MOCK_POLICY_DETAILS_SETTINGS=all" ;;
     *) echo "unknown profile: $1" >&2; exit 2 ;;
   esac
@@ -178,22 +179,25 @@ verify_quirks() {
     fail "could not read $MOCK_URL/__mock/settings"; return 1; }
 
   local want_desc=clears want_filters=clears want_lower=False
-  local want_scan_settings=omit want_scan_echo=empty
+  local want_scan_settings=omit want_scan_echo=empty want_omitted_scan=clears want_editor=report
   [[ "$env_vars" == *"MOCK_OMITTED_DESCRIPTION=preserves"* ]]  && want_desc=preserves
   [[ "$env_vars" == *"MOCK_OMITTED_FILTERS=preserves"* ]]      && want_filters=preserves
   [[ "$env_vars" == *"MOCK_LOWERCASE_CATEGORY_NAMES=1"* ]]     && want_lower=True
   [[ "$env_vars" == *"MOCK_SCAN_DETAILS_SETTINGS=report"* ]]    && want_scan_settings=report
   [[ "$env_vars" == *"MOCK_SCAN_UPDATE_ECHO=object"* ]]        && want_scan_echo=object
+  [[ "$env_vars" == *"MOCK_OMITTED_SCAN_SETTINGS=preserves"* ]] && want_omitted_scan=preserves
+  [[ "$env_vars" == *"MOCK_SCAN_EDITOR=forbidden"* ]]          && want_editor=forbidden
 
+  local want="$want_desc $want_filters $want_lower $want_scan_settings $want_scan_echo $want_omitted_scan $want_editor"
   local got
   got="$(printf '%s' "$settings" | python3 -c '
 import json, sys
 q = json.load(sys.stdin)["quirks"]
 print(q["on_omitted_description"], q["on_omitted_filters"], q["lowercase_category_names"],
-      q["scan_details_settings"], q["scan_update_echo"])')"
+      q["scan_details_settings"], q["scan_update_echo"], q["on_omitted_scan_settings"], q["scan_editor"])')"
 
-  if [[ "$got" != "$want_desc $want_filters $want_lower $want_scan_settings $want_scan_echo" ]]; then
-    fail "mock quirks are '$got', expected '$want_desc $want_filters $want_lower $want_scan_settings $want_scan_echo'"
+  if [[ "$got" != "$want" ]]; then
+    fail "mock quirks are '$got', expected '$want'"
     fail "a server from an earlier run is probably still on port $MOCK_PORT"
     return 1
   fi
@@ -294,10 +298,12 @@ test_stack() {
   pass "destroyed"
 }
 
-# Resources of the core stack to import, given as address:key, where key is the
+# Resources of each stack to import, given as address:key, where key is the
 # field of the mock's own record that is passed as the import ID. Both spellings
 # are covered wherever the API takes both.
-IMPORTS=(
+IMPORTS_tags=()
+IMPORTS_templates=()
+IMPORTS_core=(
   tenableio_folder.qa:id
   tenableio_network.qa:uuid
   tenableio_policy.advanced:id
@@ -306,6 +312,12 @@ IMPORTS=(
   tenableio_exclusion.weekly:id
   tenableio_scan.ondemand:schedule_uuid
   tenableio_scan.weekly:id
+)
+IMPORTS_scans=(
+  tenableio_scan.network:id
+  tenableio_scan.agent:schedule_uuid
+  tenableio_scan.routed:id
+  tenableio_scan.minimal:id
 )
 
 # The identity of every managed resource: what an import must reproduce.
@@ -323,11 +335,12 @@ for r in json.load(sys.stdin)["values"]["root_module"]["resources"]:
 # settings the API does not report have been applied again.
 check_imports() {
   local stack="$1" profile="$2" out="$QA_DIR/.last-run.log"
-  [[ "$stack" == core ]] || return 0
+  local -n imports="IMPORTS_$stack"
+  (( ${#imports[@]} )) || return 0
 
   local before after entry address key path id
   before="$(identities "$stack")"
-  for entry in "${IMPORTS[@]}"; do
+  for entry in "${imports[@]}"; do
     address="${entry%:*}"; key="${entry##*:}"
     id="$(tf "$stack" show -json | python3 -c '
 import json, sys
@@ -434,6 +447,13 @@ check_outputs() {
       expect agent_refresh_days 14
       expect scan_policy_matches True
       expect minimal_has_owner True
+      ;;
+    scans)
+      expect network_portscan_range 1-1024
+      expect network_webcrawl_max_depth 4
+      expect agent_staggered_start_mins 30
+      expect routed_has_no_scanner True
+      expect minimal_tracks_no_settings True
       ;;
   esac
   (( failed == 0 )) && pass "outputs match"

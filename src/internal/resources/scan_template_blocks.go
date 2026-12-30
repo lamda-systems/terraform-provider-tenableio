@@ -12,7 +12,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/lamda-systems/terraform-provider-tenableio/internal/client"
 )
 
 // This file turns the scanSettings table into everything the resource needs:
@@ -220,11 +219,17 @@ func settingsRequest(configured []configuredSetting) map[string]any {
 	return settings
 }
 
+// settingReporter is a response that reports settings by API key. Setting
+// returns nil for one the response does not carry.
+type settingReporter interface {
+	Setting(key string) *string
+}
+
 // readSettingBlocks refreshes the settings state already tracks from a details
 // response. A setting the response does not report keeps its state value,
 // because the response leaves out settings whose toggle is off; a setting state
 // does not track is never adopted, because it is not configured.
-func readSettingBlocks(blocks map[settingBlock]*types.Object, details *client.PolicyDetails) diag.Diagnostics {
+func readSettingBlocks(blocks map[settingBlock]*types.Object, details settingReporter) diag.Diagnostics {
 	var diags diag.Diagnostics
 	for _, block := range settingBlockOrder {
 		current := *blocks[block]
@@ -257,7 +262,7 @@ func readSettingBlocks(blocks map[settingBlock]*types.Object, details *client.Po
 // verifySettings compares every configured setting with what the details
 // response reports, failing the apply on a difference. It returns the settings
 // the response did not report at all, which cannot be verified.
-func verifySettings(diags *diag.Diagnostics, configured []configuredSetting, details *client.PolicyDetails, source string) []string {
+func verifySettings(diags *diag.Diagnostics, resourceType string, configured []configuredSetting, details settingReporter, source string) []string {
 	var unreported []string
 	for _, c := range configured {
 		reported := details.Setting(c.setting.key)
@@ -266,7 +271,7 @@ func verifySettings(diags *diag.Diagnostics, configured []configuredSetting, det
 			continue
 		}
 		_, planned := c.setting.encode(c.value)
-		requireEcho(diags, scanTemplateCustomType, c.setting.label(), planned, *reported, source)
+		requireEcho(diags, resourceType, c.setting.label(), planned, *reported, source)
 	}
 	return unreported
 }
