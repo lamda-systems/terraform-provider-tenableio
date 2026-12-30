@@ -1,0 +1,44 @@
+name: gs-ops
+
+# Manual operations. Pick the branch under "Use workflow from".
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "ci: checks only. cd: release without checks. cicd: release if the checks pass."
+        type: choice
+        options: [ci, cd, cicd]
+        default: ci
+        required: true
+      version:
+        description: "Version to release, e.g. 0.7.0-beta.1. Empty: automatic (a beta, unless on main)."
+        type: string
+        required: false
+
+run-name: "${{ inputs.operation }} on ${{ github.ref_name }}${{ inputs.operation != 'ci' && inputs.version && format(' as {0}', inputs.version) || '' }}"
+
+permissions: {}
+
+concurrency:
+  group: gs-ops-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: inputs.operation != 'cd'
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    uses: ./.github/workflows/ci.yml
+
+  cd:
+    needs: ci
+    # A skipped ci job would otherwise skip this one as well.
+    if: ${{ !cancelled() && (inputs.operation == 'cd' || (inputs.operation == 'cicd' && needs.ci.result == 'success')) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets: inherit

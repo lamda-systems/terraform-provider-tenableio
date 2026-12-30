@@ -5,6 +5,13 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  # Called by gs-ops, on any branch.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to release. Empty: automatic, see .github/scripts/next-version.sh"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -18,7 +25,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     defaults:
       run:
         working-directory: src
@@ -29,6 +36,8 @@ jobs:
 
       - name: Check for skip release
         id: skip
+        # A release asked for by hand is never skipped.
+        if: github.event_name == 'workflow_run'
         working-directory: .
         run: |
           COMMIT_MSG=$(git log -1 --pretty=%B)
@@ -40,59 +49,37 @@ jobs:
             echo "skip=false" >> "${GITHUB_OUTPUT}"
           fi
 
+      - name: Determine version
+        if: steps.skip.outputs.skip != 'true'
+        id: version
+        working-directory: .
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # The weekly CI run completes on a commit that is already released.
+          SKIP_IF_RELEASED: ${{ github.event_name == 'workflow_run' }}
+        run: .github/scripts/next-version.sh >> "${GITHUB_OUTPUT}"
+
       - uses: actions/setup-go@v7
-        if: steps.skip.outputs.skip == 'false'
+        if: steps.version.outputs.skip == 'false'
         with:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
 
-      - name: Determine version bump
-        if: steps.skip.outputs.skip == 'false'
-        id: version
-        working-directory: .
-        run: |
-          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-          echo "latest_tag=${LATEST_TAG}" >> "${GITHUB_OUTPUT}"
-
-          # Parse current version
-          VERSION="${LATEST_TAG#v}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION}"
-
-          # Determine bump type from merge commit message
-          # GitHub merge commits look like: "Merge pull request #N from org/major/branch-name"
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          echo "Commit message: ${COMMIT_MSG}"
-
-          if echo "${COMMIT_MSG}" | grep -qiE '(from [^ ]+/)?major/'; then
-            MAJOR=$((MAJOR + 1))
-            MINOR=0
-            PATCH=0
-            BUMP="major"
-          elif echo "${COMMIT_MSG}" | grep -qiE '(from [^ ]+/)?minor/'; then
-            MINOR=$((MINOR + 1))
-            PATCH=0
-            BUMP="minor"
-          else
-            PATCH=$((PATCH + 1))
-            BUMP="patch"
-          fi
-
-          NEXT_TAG="v${MAJOR}.${MINOR}.${PATCH}"
-          echo "bump=${BUMP}" >> "${GITHUB_OUTPUT}"
-          echo "next_tag=${NEXT_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "Bump: ${BUMP} | ${LATEST_TAG} -> ${NEXT_TAG}"
-
       - name: Create tag
-        if: steps.skip.outputs.skip == 'false'
+        if: steps.version.outputs.skip == 'false'
         working-directory: .
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.version.outputs.next_tag }}" -m "Release ${{ steps.version.outputs.next_tag }}"
-          git push origin "${{ steps.version.outputs.next_tag }}"
+          git tag -a "${TAG}" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
 
       - name: Import GPG key
-        if: steps.skip.outputs.skip == 'false'
+        if: steps.version.outputs.skip == 'false'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
@@ -102,7 +89,7 @@ jobs:
           echo "GPG_FINGERPRINT=${GPG_FINGERPRINT}" >> "${GITHUB_ENV}"
 
       - name: Run GoReleaser
-        if: steps.skip.outputs.skip == 'false'
+        if: steps.version.outputs.skip == 'false'
         uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.16.0
@@ -110,5 +97,7 @@ jobs:
           workdir: src
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A commit can carry a beta tag as well as the one being released.
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.tag }}
           GPG_FINGERPRINT: ${{ env.GPG_FINGERPRINT }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
